@@ -1530,7 +1530,7 @@ parsing:
 			return
 		}
 
-		nextCallId, entries, deleted := xautoclaim(m.effectiveNow(), g, opts.minIdleTime, opts.start, opts.count, opts.consumer)
+		nextCallId, entries, deleted := xautoclaim(m.effectiveNow(), g, opts.minIdleTime, opts.start, opts.count, opts.consumer, opts.justId)
 		writeXautoclaim(c, nextCallId, entries, deleted, opts.justId)
 	})
 }
@@ -1542,6 +1542,7 @@ func xautoclaim(
 	start string,
 	count int,
 	consumerID string,
+	justId bool,
 ) (string, []StreamEntry, []string) {
 	nextCallId := "0-0"
 	if len(g.pending) == 0 || count < 0 {
@@ -1570,7 +1571,10 @@ func xautoclaim(
 			g.consumers[consumerID] = &consumer{}
 		}
 		p.consumer = consumerID
-		p.deliveryCount += 1
+		// JUSTID doesn't count as a delivery
+		if !justId {
+			p.deliveryCount += 1
+		}
 		p.lastDelivery = now
 
 		g.consumers[prevConsumerID].numPendingEntries--
@@ -1719,7 +1723,7 @@ func (m *Miniredis) cmdXclaim(c *server.Peer, cmd string, args []string) {
 			return
 		}
 
-		claimedEntryIDs := m.xclaim(g, opts.consumerName, opts.minIdleTime, opts.newLastDelivery, opts.ids, opts.retryCount, opts.force)
+		claimedEntryIDs := m.xclaim(g, opts.consumerName, opts.minIdleTime, opts.newLastDelivery, opts.ids, opts.retryCount, opts.force, opts.justId)
 		writeXclaim(c, g.stream, claimedEntryIDs, opts.justId)
 	})
 }
@@ -1732,6 +1736,7 @@ func (m *Miniredis) xclaim(
 	ids []string,
 	retryCount *int,
 	force bool,
+	justId bool,
 ) (claimedEntryIDs []string) {
 	// The consumer has to exist before the loop: a repeated ID claims an entry it already has.
 	if _, ok := group.consumers[consumerName]; !ok {
@@ -1773,9 +1778,10 @@ func (m *Miniredis) xclaim(
 			pelEntry.consumer = consumerName
 		}
 
+		// JUSTID doesn't count as a delivery
 		if retryCount != nil {
 			pelEntry.deliveryCount = *retryCount
-		} else {
+		} else if !justId {
 			pelEntry.deliveryCount++
 		}
 		pelEntry.lastDelivery = newLastDelivery
