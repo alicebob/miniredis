@@ -1623,6 +1623,41 @@ func TestStreamAutoClaim(t *testing.T) {
 			),
 		),
 	)
+
+	t.Run("JUSTID keeps the delivery count", func(t *testing.T) {
+		s, c := runWithClient(t)
+		s.SetTime(time.Now())
+
+		mustDo(t, c,
+			"XADD", "planets", "0-1", "name", "Mercury",
+			proto.String("0-1"),
+		)
+		mustOK(t, c,
+			"XGROUP", "CREATE", "planets", "processing", "0",
+		)
+		mustDo(t, c,
+			"XREADGROUP", "GROUP", "processing", "alice", "STREAMS", "planets", ">",
+			proto.Array(
+				proto.Array(
+					proto.String("planets"),
+					proto.Array(
+						proto.Array(proto.String("0-1"), proto.Strings("name", "Mercury")),
+					),
+				),
+			),
+		)
+
+		mustDo(t, c,
+			"XAUTOCLAIM", "planets", "processing", "bob", "0", "0", "JUSTID",
+			proto.Array(proto.String("0-0"), proto.Strings("0-1"), proto.Array()),
+		)
+		mustDo(t, c,
+			"XPENDING", "planets", "processing", "-", "+", "999",
+			proto.Array(
+				proto.Array(proto.String("0-1"), proto.String("bob"), proto.Int(0), proto.Int(1)),
+			),
+		)
+	})
 }
 
 func TestStreamClaim(t *testing.T) {
@@ -2038,6 +2073,51 @@ func TestStreamClaim(t *testing.T) {
 				proto.Error(fmt.Sprintf("ERR Unrecognized XCLAIM option '%s'", option)),
 			)
 		}
+	})
+
+	t.Run("JUSTID keeps the delivery count", func(t *testing.T) {
+		s, c := runWithClient(t)
+		s.SetTime(time.Now())
+
+		mustDo(t, c,
+			"XADD", "planets", "0-1", "name", "Mercury",
+			proto.String("0-1"),
+		)
+		mustDo(t, c,
+			"XADD", "planets", "0-2", "name", "Venus",
+			proto.String("0-2"),
+		)
+		mustOK(t, c,
+			"XGROUP", "CREATE", "planets", "processing", "0",
+		)
+		mustDo(t, c,
+			"XREADGROUP", "GROUP", "processing", "alice", "COUNT", "1", "STREAMS", "planets", ">",
+			proto.Array(
+				proto.Array(
+					proto.String("planets"),
+					proto.Array(
+						proto.Array(proto.String("0-1"), proto.Strings("name", "Mercury")),
+					),
+				),
+			),
+		)
+
+		mustDo(t, c,
+			"XCLAIM", "planets", "processing", "bob", "0", "0-1", "JUSTID",
+			proto.Strings("0-1"),
+		)
+		// 0-2 wasn't delivered, FORCE adds it to the pending entries
+		mustDo(t, c,
+			"XCLAIM", "planets", "processing", "bob", "0", "0-2", "FORCE", "JUSTID",
+			proto.Strings("0-2"),
+		)
+		mustDo(t, c,
+			"XPENDING", "planets", "processing", "-", "+", "999",
+			proto.Array(
+				proto.Array(proto.String("0-1"), proto.String("bob"), proto.Int(0), proto.Int(1)),
+				proto.Array(proto.String("0-2"), proto.String("bob"), proto.Int(0), proto.Int(1)),
+			),
+		)
 	})
 }
 
