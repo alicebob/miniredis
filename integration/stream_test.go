@@ -167,11 +167,18 @@ func TestStream(t *testing.T) {
 			c.Do("XDEL", "gaps", "400-500")
 			c.Do("XREAD", "STREAMS", "newplanets", "0")
 
+			// a missing sequence number is 0
+			c.Do("XADD", "short", "400-0", "name", "Mercury")
+			c.Do("XDEL", "short", "400")
+			c.Do("XLEN", "short")
+
 			// errors
 			c.Do("XADD", "existing", "123-123", "foo", "bar")
 			c.Error("wrong number", "XDEL")             // no key
 			c.Error("wrong number", "XDEL", "existing") // no id
 			c.Error("Invalid stream ID", "XDEL", "existing", "aa-bb")
+			c.Error("Invalid stream ID", "XDEL", "existing", "123-123", "aa-bb")
+			c.Do("XLEN", "existing")             // nothing is deleted
 			c.Do("XDEL", "notexisting", "aa-bb") // invalid id
 
 			c.Do("MULTI")
@@ -626,11 +633,20 @@ func TestStreamGroup(t *testing.T) {
 			c.Do("XACK", "nosuch", "processing", "0-1")
 			c.Do("XACK", "planets", "nosuch", "0-1")
 
+			// a missing sequence number is 0
+			c.Do("XGROUP", "CREATE", "moons", "processing", "$", "MKSTREAM")
+			c.Do("XADD", "moons", "5000-0", "name", "Moon")
+			c.Do("XREADGROUP", "GROUP", "processing", "alice", "STREAMS", "moons", ">")
+			c.Do("XACK", "moons", "processing", "5000")
+			c.Do("XPENDING", "moons", "processing")
+
 			// error cases
 			c.Error("wrong number", "XACK")
 			c.Error("wrong number", "XACK", "planets")
 			c.Error("wrong number", "XACK", "planets", "processing")
 			c.Error("Invalid stream", "XACK", "planets", "processing", "invalid")
+			c.Error("Invalid stream", "XACK", "planets", "processing", "4000-1", "invalid")
+			c.Do("XPENDING", "planets", "processing") // nothing is acknowledged
 			c.Do("SET", "scalar", "bar")
 			c.Error("wrong kind", "XACK", "scalar", "processing", "123-456")
 		})
