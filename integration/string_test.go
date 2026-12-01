@@ -39,6 +39,24 @@ func TestString(t *testing.T) {
 		c.Do("SET", "unique", "value4", "XX", "GET")
 		c.Do("SET", "uniquer", "value5", "XX", "GET")
 
+		// SET IFEQ / IFNE
+		c.Do("SET", "cond", "value1")
+		c.Do("SET", "cond", "value2", "IFEQ", "value1")
+		c.Do("SET", "cond", "value3", "IFEQ", "value1")
+		c.Do("SET", "cond", "value3", "IFNE", "value2")
+		c.Do("SET", "cond", "value3", "IFNE", "value1")
+		c.Do("SET", "cond", "value4", "IFEQ", "value1", "GET")
+		c.Do("SET", "cond", "value4", "IFEQ", "value3", "GET")
+		c.Do("SET", "cond", "value5", "IFEQ", "value4", "XX")
+		c.Do("SET", "cond", "value6", "IFEQ", "value5", "NX")
+		c.Do("GET", "cond")
+		c.Do("SET", "nocond", "value1", "IFEQ", "value1")
+		c.Do("SET", "nocond", "value1", "IFNE", "value1", "GET")
+		c.Do("GET", "nocond")
+		c.Do("SET", "cond", "value7", "EX", "100")
+		c.Do("SET", "cond", "value8", "IFEQ", "value7")
+		c.Do("TTL", "cond")
+
 		// Failure cases
 		c.Error("wrong number", "SET")
 		c.Error("wrong number", "SET", "foo")
@@ -53,10 +71,12 @@ func TestString(t *testing.T) {
 		c.Error("syntax error", "SET", "both", "bar", "PX", "6", "EX", "6")
 		c.Error("syntax error", "SET", "both", "bar", "PX", "6", "EX", "0")
 		c.Error("syntax error", "SET", "both", "bar", "PX", "6", "PXAT", "2345678901")
+		c.Error("syntax error", "SET", "foo", "bar", "IFEQ")
 		// Wrong type
 		c.Do("HSET", "hash", "key", "value")
 		c.Error("wrong kind", "GET", "hash")
 		c.Error("wrong kind", "SET", "hash", "foo", "GET")
+		c.Error("wrong kind", "SET", "hash", "foo", "IFEQ", "value")
 	})
 }
 
@@ -859,7 +879,7 @@ func TestGetexWrongTypePreservesTTL(t *testing.T) {
 
 func TestSetConflictingOptions(t *testing.T) {
 	skip(t)
-	for _, options := range [][]string{{"NX", "XX"}, {"XX", "NX"}, {"KEEPTTL", "EX", "10"}, {"EX", "10", "KEEPTTL"}, {"PX", "10000", "KEEPTTL"}, {"KEEPTTL", "EXAT", "2345678901"}, {"PXAT", "2345678901000", "KEEPTTL"}} {
+	for _, options := range [][]string{{"NX", "XX"}, {"XX", "NX"}, {"KEEPTTL", "EX", "10"}, {"EX", "10", "KEEPTTL"}, {"PX", "10000", "KEEPTTL"}, {"KEEPTTL", "EXAT", "2345678901"}, {"PXAT", "2345678901000", "KEEPTTL"}, {"NX", "IFEQ", "old"}, {"XX", "IFNE", "new"}, {"IFEQ", "old", "IFNE", "old"}} {
 		testRaw(t, func(c *client) {
 			c.Do("SET", "key", "old", "EX", "3600")
 			args := append([]string{"SET", "key", "new"}, options...)
