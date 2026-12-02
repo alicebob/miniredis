@@ -2119,6 +2119,101 @@ func TestStreamClaim(t *testing.T) {
 			),
 		)
 	})
+
+	// alice gets Mercury and Venus, Earth isn't delivered
+	deliverTwo := func(t *testing.T, c *proto.Client) {
+		t.Helper()
+		mustDo(t, c,
+			"XADD", "planets", "1-0", "name", "Mercury",
+			proto.String("1-0"),
+		)
+		mustDo(t, c,
+			"XADD", "planets", "2-0", "name", "Venus",
+			proto.String("2-0"),
+		)
+		mustDo(t, c,
+			"XADD", "planets", "3-0", "name", "Earth",
+			proto.String("3-0"),
+		)
+		mustOK(t, c,
+			"XGROUP", "CREATE", "planets", "processing", "0",
+		)
+		mustDo(t, c,
+			"XREADGROUP", "GROUP", "processing", "alice", "COUNT", "2", "STREAMS", "planets", ">",
+			proto.Array(
+				proto.Array(
+					proto.String("planets"),
+					proto.Array(
+						proto.Array(proto.String("1-0"), proto.Strings("name", "Mercury")),
+						proto.Array(proto.String("2-0"), proto.Strings("name", "Venus")),
+					),
+				),
+			),
+		)
+	}
+
+	t.Run("ID without a sequence number", func(t *testing.T) {
+		_, c := runWithClient(t)
+		deliverTwo(t, c)
+
+		mustDo(t, c,
+			"XCLAIM", "planets", "processing", "bob", "0", "1", "JUSTID",
+			proto.Strings("1-0"),
+		)
+	})
+
+	t.Run("LASTID", func(t *testing.T) {
+		_, c := runWithClient(t)
+		deliverTwo(t, c)
+
+		// 2-0 is the value of LASTID, not an ID to claim
+		mustDo(t, c,
+			"XCLAIM", "planets", "processing", "bob", "0", "1-0", "LASTID", "2-0", "JUSTID",
+			proto.Strings("1-0"),
+		)
+		mustDo(t, c,
+			"XPENDING", "planets", "processing",
+			proto.Array(
+				proto.Int(2),
+				proto.String("1-0"),
+				proto.String("2-0"),
+				proto.Array(proto.Strings("alice", "1"), proto.Strings("bob", "1")),
+			),
+		)
+
+		// a greater LASTID moves the last delivered ID
+		mustDo(t, c,
+			"XCLAIM", "planets", "processing", "bob", "0", "1-0", "LASTID", "3-0", "JUSTID",
+			proto.Strings("1-0"),
+		)
+		mustNilList(t, c,
+			"XREADGROUP", "GROUP", "processing", "carol", "STREAMS", "planets", ">",
+		)
+	})
+
+	t.Run("unknown option", func(t *testing.T) {
+		_, c := runWithClient(t)
+		deliverTwo(t, c)
+
+		mustDo(t, c,
+			"XCLAIM", "planets", "processing", "bob", "0", "1-0", "JUSTIDD",
+			proto.Error("ERR Unrecognized XCLAIM option 'JUSTIDD'"),
+		)
+		mustDo(t, c,
+			"XCLAIM", "planets", "processing", "bob", "0", "1-0", "LASTID", "invalid",
+			proto.Error(msgInvalidStreamID),
+		)
+		// nothing is claimed
+		mustDo(t, c,
+			"XPENDING", "planets", "processing",
+			proto.Array(
+				proto.Int(2),
+				proto.String("1-0"),
+				proto.String("2-0"),
+				proto.Array(proto.Strings("alice", "2")),
+			),
+		)
+	})
 }
 
 func TestStreamAutoClaimDeletedEntries(t *testing.T) {

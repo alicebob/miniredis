@@ -850,6 +850,34 @@ func TestStreamGroup(t *testing.T) {
 		})
 	})
 
+	t.Run("XCLAIM IDs and options", func(t *testing.T) {
+		testRaw(t, func(c *client) {
+			c.Do("XADD", "planets", "1-0", "name", "Mercury")
+			c.Do("XADD", "planets", "2-0", "name", "Venus")
+			c.Do("XADD", "planets", "3-0", "name", "Earth")
+			c.Do("XGROUP", "CREATE", "planets", "processing", "0")
+			c.Do("XREADGROUP", "GROUP", "processing", "alice", "COUNT", "2", "STREAMS", "planets", ">")
+
+			// a missing sequence number is 0
+			c.Do("XCLAIM", "planets", "processing", "bob", "0", "1", "JUSTID")
+
+			// the value of LASTID isn't an ID to claim
+			c.Do("XCLAIM", "planets", "processing", "bob", "0", "1-0", "LASTID", "2-0", "JUSTID")
+			c.Do("XPENDING", "planets", "processing")
+
+			// a greater LASTID moves the last delivered ID
+			c.Do("XCLAIM", "planets", "processing", "bob", "0", "1-0", "lastid", "3-0", "justid")
+			c.Do("XREADGROUP", "GROUP", "processing", "carol", "STREAMS", "planets", ">")
+
+			// the IDs end at the first argument that isn't an ID
+			c.Error("Unrecognized XCLAIM option", "XCLAIM", "planets", "processing", "bob", "0", "2-0", "JUSTIDD")
+			c.Error("Unrecognized XCLAIM option", "XCLAIM", "planets", "processing", "bob", "0", "JUSTID", "2-0")
+			c.Error("Unrecognized XCLAIM option", "XCLAIM", "planets", "processing", "bob", "0", "2-0", "LASTID")
+			c.Error("Invalid stream ID", "XCLAIM", "planets", "processing", "bob", "0", "2-0", "LASTID", "invalid")
+			c.Do("XPENDING", "planets", "processing")
+		})
+	})
+
 	t.Run("XCLAIM min-idle-time", func(t *testing.T) {
 		testRaw(t, func(c *client) {
 			c.Do("XADD", "planets", "0-1", "name", "Mercury")

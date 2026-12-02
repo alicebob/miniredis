@@ -1633,6 +1633,7 @@ func (m *Miniredis) cmdXclaim(c *server.Peer, cmd string, args []string) {
 		retryCount      *int
 		force           bool
 		justId          bool
+		lastID          string
 	}
 
 	opts.key, opts.groupName, opts.consumerName = args[0], args[1], args[2]
@@ -1646,19 +1647,16 @@ func (m *Miniredis) cmdXclaim(c *server.Peer, cmd string, args []string) {
 	opts.minIdleTime = time.Millisecond * time.Duration(minIdleTimeMillis)
 
 	opts.newLastDelivery = m.effectiveNow()
-	opts.ids = append(opts.ids, args[4])
 
-	args = args[5:]
+	// As in Redis, the IDs end at the first argument that isn't an ID, and the
+	// rest are options.
+	args = args[4:]
 	for len(args) > 0 {
-		arg := strings.ToUpper(args[0])
-		if arg == "IDLE" ||
-			arg == "TIME" ||
-			arg == "RETRYCOUNT" ||
-			arg == "FORCE" ||
-			arg == "JUSTID" {
+		id, err := formatStreamID(args[0])
+		if err != nil {
 			break
 		}
-		opts.ids = append(opts.ids, arg)
+		opts.ids = append(opts.ids, id)
 		args = args[1:]
 	}
 
@@ -1703,6 +1701,15 @@ func (m *Miniredis) cmdXclaim(c *server.Peer, cmd string, args []string) {
 		case arg == "JUSTID":
 			opts.justId = true
 			args = args[1:]
+		case arg == "LASTID" && moreArgs:
+			lastID, err := formatStreamID(args[1])
+			if err != nil {
+				setDirty(c)
+				c.WriteError(msgInvalidStreamID)
+				return
+			}
+			opts.lastID = lastID
+			args = args[2:]
 		default:
 			setDirty(c)
 			c.WriteError(fmt.Sprintf("ERR Unrecognized XCLAIM option '%s'", args[0]))
@@ -1721,6 +1728,11 @@ func (m *Miniredis) cmdXclaim(c *server.Peer, cmd string, args []string) {
 		if g == nil {
 			c.WriteError(errReadgroup(opts.key, opts.groupName).Error())
 			return
+		}
+
+		// LASTID only moves the last delivered ID forward
+		if opts.lastID != "" && streamCmp(opts.lastID, g.lastID) > 0 {
+			g.lastID = opts.lastID
 		}
 
 		claimedEntryIDs := m.xclaim(g, opts.consumerName, opts.minIdleTime, opts.newLastDelivery, opts.ids, opts.retryCount, opts.force, opts.justId)
