@@ -187,6 +187,27 @@ func TestStream(t *testing.T) {
 		})
 	})
 
+	t.Run("deleted last ID", func(t *testing.T) {
+		testRaw(t, func(c *client) {
+			c.Do("XADD", "planets", "1-0", "name", "Mercury")
+			c.Do("XADD", "planets", "2-0", "name", "Venus")
+			c.Do("XDEL", "planets", "2-0")
+			c.Error("equal or smaller", "XADD", "planets", "2-0", "name", "Earth")
+			c.Error("equal or smaller", "XADD", "planets", "1-5", "name", "Earth")
+			c.Do("XGROUP", "CREATE", "planets", "processing", "$")
+			c.Do("XADD", "planets", "2-1", "name", "Earth")
+			c.Do("XREADGROUP", "GROUP", "processing", "alice", "STREAMS", "planets", ">")
+
+			c.Do("XTRIM", "planets", "MAXLEN", "0")
+			c.Error("equal or smaller", "XADD", "planets", "2-1", "name", "Mars")
+			c.Do("XADD", "planets", "2-*", "name", "Mars")
+
+			c.Do("XADD", "moons", "MAXLEN", "0", "5-0", "name", "Io")
+			c.Error("equal or smaller", "XADD", "moons", "4-0", "name", "Europa")
+			c.Do("XLEN", "moons")
+		})
+	})
+
 	t.Run("FLUSHALL", func(t *testing.T) {
 		testRaw(t, func(c *client) {
 			c.Do("XADD", "planets", "0-1", "name", "Mercury")
