@@ -346,6 +346,15 @@ func (m *Miniredis) cmdXgroupCreate(c *server.Peer, cmd string, args []string) {
 		return
 	}
 	stream, group, id := args[0], args[1], args[2]
+	mkstream := false
+	if len(args) == 4 {
+		if strings.ToUpper(args[3]) != "MKSTREAM" {
+			setDirty(c)
+			c.WriteError("ERR unknown subcommand or wrong number of arguments for 'CREATE'. Try XGROUP HELP.")
+			return
+		}
+		mkstream = true
+	}
 
 	withTx(m, c, func(c *server.Peer, ctx *connCtx) {
 		db := m.db(ctx.selectedDB)
@@ -355,18 +364,25 @@ func (m *Miniredis) cmdXgroupCreate(c *server.Peer, cmd string, args []string) {
 			c.WriteError(err.Error())
 			return
 		}
-		if s == nil && len(args) == 4 && strings.ToUpper(args[3]) == "MKSTREAM" {
+		if s == nil && !mkstream {
+			c.WriteError(msgXgroupKeyNotFound)
+			return
+		}
+		groupID := id
+		if id != "$" {
+			if groupID, err = formatStreamID(id); err != nil {
+				c.WriteError(msgInvalidStreamID)
+				return
+			}
+		}
+		if s == nil {
 			if s, err = db.newStream(stream); err != nil {
 				c.WriteError(err.Error())
 				return
 			}
 		}
-		if s == nil {
-			c.WriteError(msgXgroupKeyNotFound)
-			return
-		}
 
-		if err := s.createGroup(group, id); err != nil {
+		if err := s.createGroup(group, groupID); err != nil {
 			c.WriteError(err.Error())
 			return
 		}
