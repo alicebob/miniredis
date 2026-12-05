@@ -193,10 +193,68 @@ func TestSet(t *testing.T) {
 		)
 	})
 
+	t.Run("IFEQ", func(t *testing.T) {
+		s.Set("ifeq", "old")
+		mustOK(t, c,
+			"SET", "ifeq", "new", "IFEQ", "old",
+		)
+		s.CheckGet(t, "ifeq", "new")
+
+		// value differs, no go
+		mustNil(t, c,
+			"SET", "ifeq", "newer", "IFEQ", "old",
+		)
+		s.CheckGet(t, "ifeq", "new")
+
+		// new key, no go
+		mustNil(t, c,
+			"SET", "noifeq", "new", "IFEQ", "old",
+		)
+		equals(t, false, s.Exists("noifeq"))
+
+		// GET returns the current value, also when nothing is set
+		mustDo(t, c,
+			"SET", "ifeq", "newer", "IFEQ", "old", "GET",
+			proto.String("new"),
+		)
+		s.CheckGet(t, "ifeq", "new")
+	})
+
+	t.Run("IFNE", func(t *testing.T) {
+		s.Set("ifne", "old")
+		mustNil(t, c,
+			"SET", "ifne", "new", "IFNE", "old",
+		)
+		mustOK(t, c,
+			"SET", "ifne", "new", "IFNE", "other",
+		)
+		s.CheckGet(t, "ifne", "new")
+
+		// new key is fine
+		mustOK(t, c,
+			"SET", "noifne", "new", "IFNE", "old",
+		)
+		s.CheckGet(t, "noifne", "new")
+	})
+
 	t.Run("errors", func(t *testing.T) {
 		mustDo(t, c,
 			"SET", "one", "two", "FOO",
 			proto.Error(msgSyntaxError),
+		)
+		mustDo(t, c,
+			"SET", "one", "two", "IFEQ",
+			proto.Error(msgSyntaxError),
+		)
+		mustDo(t, c,
+			"SET", "one", "two", "NX", "IFEQ", "two",
+			proto.Error(msgSyntaxError),
+		)
+
+		s.HSet("ifhash", "aap", "noot")
+		mustDo(t, c,
+			"SET", "ifhash", "two", "IFEQ", "noot",
+			proto.Error(msgWrongType),
 		)
 	})
 }

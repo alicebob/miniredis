@@ -62,12 +62,30 @@ func (m *Miniredis) cmdSet(c *server.Peer, cmd string, args []string) {
 		ttlSet  bool
 		ttl     time.Duration
 		get     bool
+		ifeq    bool // set iff value equals match
+		ifne    bool // set iff value differs from match
+		match   string
+		badcond bool // IFEQ/IFNE after NX, XX, or each other
 	}
 
 	opts.key, opts.value, args = args[0], args[1], args[2:]
 	for len(args) > 0 {
 		timeUnit := time.Second
 		switch arg := strings.ToUpper(args[0]); arg {
+		case "IFEQ", "IFNE":
+			if len(args) < 2 {
+				setDirty(c)
+				c.WriteError(msgSyntaxError)
+				return
+			}
+			if opts.nx || opts.xx || (arg == "IFEQ" && opts.ifne) || (arg == "IFNE" && opts.ifeq) {
+				opts.badcond = true
+			}
+			opts.ifeq = arg == "IFEQ"
+			opts.ifne = arg == "IFNE"
+			opts.match = args[1]
+			args = args[2:]
+			continue
 		case "NX":
 			opts.nx = true
 			args = args[1:]
@@ -128,7 +146,7 @@ func (m *Miniredis) cmdSet(c *server.Peer, cmd string, args []string) {
 	}
 
 	withTx(m, c, func(c *server.Peer, ctx *connCtx) {
-		if (opts.nx && opts.xx) || (opts.keepttl && opts.ttlSet) {
+		if (opts.nx && opts.xx) || (opts.keepttl && opts.ttlSet) || opts.badcond {
 			c.WriteError(msgSyntaxError)
 			return
 		}
@@ -150,6 +168,22 @@ func (m *Miniredis) cmdSet(c *server.Peer, cmd string, args []string) {
 			if !db.exists(opts.key) {
 				if opts.get {
 					// special case for SET XX GET
+					readonly = true
+				} else {
+					c.WriteNull()
+					return
+				}
+			}
+		}
+		if (opts.ifeq || opts.ifne) && !readonly {
+			if t, ok := db.keys[opts.key]; ok && t != keyTypeString {
+				c.WriteError(msgWrongType)
+				return
+			}
+			equal := db.exists(opts.key) && db.stringKeys[opts.key] == opts.match
+			if equal != opts.ifeq {
+				if opts.get {
+					// special case for SET IFEQ GET
 					readonly = true
 				} else {
 					c.WriteNull()
