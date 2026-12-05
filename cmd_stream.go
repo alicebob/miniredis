@@ -547,7 +547,7 @@ func (m *Miniredis) cmdXinfoStream(c *server.Peer, args []string) {
 		c.WriteBulk("length")
 		c.WriteInt(len(s.entries))
 		c.WriteBulk("last-generated-id")
-		c.WriteBulk(s.lastAllocatedID)
+		c.WriteBulk(s.lastID())
 	})
 }
 

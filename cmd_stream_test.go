@@ -1064,6 +1064,76 @@ func TestStreamDelete(t *testing.T) {
 	})
 }
 
+// The last ID of a stream doesn't change when its last entries are deleted
+func TestStreamDeletedLastID(t *testing.T) {
+	_, c := runWithClient(t)
+
+	mustDo(t, c, "XADD", "planets", "1-0", "name", "Mercury", proto.String("1-0"))
+	mustDo(t, c, "XADD", "planets", "2-0", "name", "Venus", proto.String("2-0"))
+	must1(t, c, "XDEL", "planets", "2-0")
+
+	mustDo(t, c,
+		"XADD", "planets", "2-0", "name", "Earth",
+		proto.Error(msgStreamIDTooSmall),
+	)
+	mustDo(t, c,
+		"XADD", "planets", "1-5", "name", "Earth",
+		proto.Error(msgStreamIDTooSmall),
+	)
+	mustDo(t, c,
+		"XINFO", "STREAM", "planets",
+		proto.Array(proto.String("length"), proto.Int(1), proto.String("last-generated-id"), proto.String("2-0")),
+	)
+
+	mustOK(t, c, "XGROUP", "CREATE", "planets", "processing", "$")
+	mustDo(t, c,
+		"XINFO", "GROUPS", "planets",
+		proto.Array(
+			proto.Array(
+				proto.String("name"), proto.String("processing"),
+				proto.String("consumers"), proto.Int(0),
+				proto.String("pending"), proto.Int(0),
+				proto.String("last-delivered-id"), proto.String("2-0"),
+				proto.String("entries-read"), proto.Nil,
+				proto.String("lag"), proto.Int(1),
+			),
+		),
+	)
+	mustDo(t, c, "XADD", "planets", "2-1", "name", "Earth", proto.String("2-1"))
+	mustDo(t, c,
+		"XREADGROUP", "GROUP", "processing", "alice", "STREAMS", "planets", ">",
+		proto.Array(
+			proto.Array(
+				proto.String("planets"),
+				proto.Array(
+					proto.Array(proto.String("2-1"), proto.Strings("name", "Earth")),
+				),
+			),
+		),
+	)
+
+	t.Run("trimmed", func(t *testing.T) {
+		mustDo(t, c, "XADD", "moons", "MAXLEN", "0", "5-0", "name", "Io", proto.String("5-0"))
+		must0(t, c, "XLEN", "moons")
+		mustDo(t, c,
+			"XADD", "moons", "4-0", "name", "Europa",
+			proto.Error(msgStreamIDTooSmall),
+		)
+		mustDo(t, c,
+			"XINFO", "STREAM", "moons",
+			proto.Array(proto.String("length"), proto.Int(0), proto.String("last-generated-id"), proto.String("5-0")),
+		)
+	})
+
+	t.Run("new stream", func(t *testing.T) {
+		mustOK(t, c, "XGROUP", "CREATE", "comets", "processing", "$", "MKSTREAM")
+		mustDo(t, c,
+			"XINFO", "STREAM", "comets",
+			proto.Array(proto.String("length"), proto.Int(0), proto.String("last-generated-id"), proto.String("0-0")),
+		)
+	})
+}
+
 // Test XACK
 func TestStreamAck(t *testing.T) {
 	_, c := runWithClient(t)

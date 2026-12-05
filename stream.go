@@ -59,18 +59,11 @@ func newStreamKey() *streamKey {
 // generateID doesn't lock the mutex
 func (s *streamKey) generateID(ts uint64) string {
 	next := fmt.Sprintf("%d-%d", ts, 0)
-	if s.lastAllocatedID != "" && streamCmp(s.lastAllocatedID, next) >= 0 {
-		last, _ := parseStreamID(s.lastAllocatedID)
-		next = fmt.Sprintf("%d-%d", last[0], last[1]+1)
-	}
-
 	lastID := s.lastIDUnlocked()
 	if streamCmp(lastID, next) >= 0 {
 		last, _ := parseStreamID(lastID)
 		next = fmt.Sprintf("%d-%d", last[0], last[1]+1)
 	}
-
-	s.lastAllocatedID = next
 	return next
 }
 
@@ -82,13 +75,14 @@ func (s *streamKey) lastID() string {
 	return s.lastIDUnlocked()
 }
 
-// lastID doesn't lock the mutex
+// lastIDUnlocked is the ID of the last entry added to the stream, also when
+// that entry has been deleted since. It doesn't lock the mutex.
 func (s *streamKey) lastIDUnlocked() string {
-	if len(s.entries) == 0 {
+	if s.lastAllocatedID == "" {
 		return "0-0"
 	}
 
-	return s.entries[len(s.entries)-1].ID
+	return s.lastAllocatedID
 }
 
 func (s *streamKey) copy() *streamKey {
