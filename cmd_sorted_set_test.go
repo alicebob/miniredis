@@ -2607,6 +2607,39 @@ func TestSortedSetPopMin(t *testing.T) {
 			proto.Error(msgWrongType),
 		)
 	})
+
+	t.Run("RESP3", func(t *testing.T) {
+		useRESP3(t, c)
+		s.ZAdd("z", 1, "one")
+		s.ZAdd("z", 2, "two")
+		s.ZAdd("z", 3, "three")
+
+		mustDo(t, c,
+			"ZPOPMIN", "z", "1",
+			proto.Array(
+				proto.Array(proto.String("one"), proto.Float(1)),
+			),
+		)
+		// without count it's still a flat reply
+		mustDo(t, c,
+			"ZPOPMIN", "z",
+			proto.Array(proto.String("two"), proto.Float(2)),
+		)
+		mustDo(t, c,
+			"ZPOPMIN", "z", "0",
+			proto.Array(),
+		)
+		mustDo(t, c,
+			"ZPOPMIN", "nosuch", "1",
+			proto.Array(),
+		)
+		mustDo(t, c,
+			"ZPOPMIN", "z", "100",
+			proto.Array(
+				proto.Array(proto.String("three"), proto.Float(3)),
+			),
+		)
+	})
 }
 
 // Test ZPOPMAX
@@ -2673,6 +2706,39 @@ func TestSortedSetPopMax(t *testing.T) {
 		mustDo(t, c,
 			"ZPOPMAX", "str", "1",
 			proto.Error(msgWrongType),
+		)
+	})
+
+	t.Run("RESP3", func(t *testing.T) {
+		useRESP3(t, c)
+		s.ZAdd("z", 1, "one")
+		s.ZAdd("z", 2, "two")
+		s.ZAdd("z", 3, "three")
+
+		mustDo(t, c,
+			"ZPOPMAX", "z", "1",
+			proto.Array(
+				proto.Array(proto.String("three"), proto.Float(3)),
+			),
+		)
+		// without count it's still a flat reply
+		mustDo(t, c,
+			"ZPOPMAX", "z",
+			proto.Array(proto.String("two"), proto.Float(2)),
+		)
+		mustDo(t, c,
+			"ZPOPMAX", "z", "0",
+			proto.Array(),
+		)
+		mustDo(t, c,
+			"ZPOPMAX", "nosuch", "1",
+			proto.Array(),
+		)
+		mustDo(t, c,
+			"ZPOPMAX", "z", "100",
+			proto.Array(
+				proto.Array(proto.String("one"), proto.Float(1)),
+			),
 		)
 	})
 }

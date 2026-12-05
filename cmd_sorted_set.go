@@ -1739,6 +1739,7 @@ func (m *Miniredis) cmdZpopmax(reverse bool) server.Cmd {
 
 		key := args[0]
 		count := 1
+		withCount := false
 		var err error
 		if len(args) > 1 {
 			count, err = strconv.Atoi(args[1])
@@ -1747,6 +1748,7 @@ func (m *Miniredis) cmdZpopmax(reverse bool) server.Cmd {
 				c.WriteError(msgInvalidRange)
 				return
 			}
+			withCount = true
 		}
 
 		withScores := true
@@ -1778,12 +1780,17 @@ func (m *Miniredis) cmdZpopmax(reverse bool) server.Cmd {
 				reverseSlice(members)
 			}
 			rs, re := redisRange(len(members), 0, count-1, false)
-			if withScores {
+			// in RESP3 a COUNT gives [member, score] pairs
+			nested := withCount && c.Resp3
+			if withScores && !nested {
 				c.WriteLen((re - rs) * 2)
 			} else {
 				c.WriteLen(re - rs)
 			}
 			for _, el := range members[rs:re] {
+				if nested {
+					c.WriteLen(2)
+				}
 				c.WriteBulk(el)
 				if withScores {
 					c.WriteFloat(db.ssetScore(key, el))

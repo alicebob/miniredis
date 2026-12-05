@@ -120,6 +120,25 @@ func TestSortedSet(t *testing.T) {
 		c.Do("ZREVRANK", "z", "nosuch", "WITHSCORE")
 		c.Do("ZREVRANK", "nosuch", "nosuch", "WITHSCORE")
 	})
+
+	testRESP3(t, func(c *client) {
+		c.Do("ZADD", "zz", "1", "aap", "2", "noot", "3", "mies", "+inf", "vuur")
+		c.Do("ZPOPMAX", "zz", "2")
+		c.Do("ZPOPMAX", "zz")
+		c.Do("ZPOPMAX", "zz", "1")
+		c.Do("ZPOPMAX", "zz", "0")
+		c.Do("ZPOPMAX", "nosuch", "1")
+		c.Do("ZPOPMAX", "nosuch")
+
+		c.Do("ZADD", "zz", "1", "aap", "2", "noot", "3", "mies", "-inf", "vuur")
+		c.Do("ZPOPMIN", "zz", "2")
+		c.Do("ZPOPMIN", "zz")
+		c.Do("ZPOPMIN", "zz", "1")
+		c.Do("ZPOPMIN", "zz", "0")
+		c.Do("ZPOPMIN", "zz", "100")
+		c.Do("ZPOPMIN", "nosuch", "1")
+		c.Do("ZPOPMIN", "nosuch")
+	})
 }
 
 func TestSortedSetAdd(t *testing.T) {
