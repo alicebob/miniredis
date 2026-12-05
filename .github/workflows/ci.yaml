@@ -19,7 +19,7 @@ jobs:
 
     - name: Cache redis server binary restore
       id: cache-redis-server-binary-restore
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@v6
       with:
         path: integration/redis_src/redis-server
         key: "redis-server-binary-${{ hashFiles('integration/get_redis.sh') }}"
