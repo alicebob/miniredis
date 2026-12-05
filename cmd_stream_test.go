@@ -1030,6 +1030,38 @@ func TestStreamDelete(t *testing.T) {
 			),
 		),
 	)
+
+	t.Run("ID without a sequence number", func(t *testing.T) {
+		_, c := runWithClient(t)
+
+		mustDo(t, c,
+			"XADD", "planets", "1-0", "name", "Mercury",
+			proto.String("1-0"),
+		)
+		must1(t, c,
+			"XDEL", "planets", "1",
+		)
+		must0(t, c,
+			"XLEN", "planets",
+		)
+	})
+
+	t.Run("invalid ID", func(t *testing.T) {
+		_, c := runWithClient(t)
+
+		mustDo(t, c,
+			"XADD", "planets", "1-0", "name", "Mercury",
+			proto.String("1-0"),
+		)
+		mustDo(t, c,
+			"XDEL", "planets", "1-0", "invalid",
+			proto.Error(msgInvalidStreamID),
+		)
+		// nothing is deleted
+		must1(t, c,
+			"XLEN", "planets",
+		)
+	})
 }
 
 // Test XACK
@@ -1094,6 +1126,56 @@ func TestStreamAck(t *testing.T) {
 		"XGROUP", "DELCONSUMER", "planets", "processing", "alice",
 		proto.Int(0),
 	)
+
+	readMercury := func(t *testing.T, c *proto.Client) {
+		t.Helper()
+		mustOK(t, c,
+			"XGROUP", "CREATE", "planets", "processing", "$", "MKSTREAM",
+		)
+		mustDo(t, c,
+			"XADD", "planets", "1-0", "name", "Mercury",
+			proto.String("1-0"),
+		)
+		mustDo(t, c,
+			"XREADGROUP", "GROUP", "processing", "alice", "STREAMS", "planets", ">",
+			proto.Array(
+				proto.Array(proto.String("planets"), proto.Array(proto.Array(proto.String("1-0"), proto.Strings("name", "Mercury")))),
+			),
+		)
+	}
+
+	t.Run("ID without a sequence number", func(t *testing.T) {
+		_, c := runWithClient(t)
+		readMercury(t, c)
+
+		must1(t, c,
+			"XACK", "planets", "processing", "1",
+		)
+		mustDo(t, c,
+			"XPENDING", "planets", "processing",
+			proto.Array(proto.Int(0), proto.Nil, proto.Nil, proto.NilList),
+		)
+	})
+
+	t.Run("invalid ID", func(t *testing.T) {
+		_, c := runWithClient(t)
+		readMercury(t, c)
+
+		mustDo(t, c,
+			"XACK", "planets", "processing", "1-0", "invalid",
+			proto.Error(msgInvalidStreamID),
+		)
+		// nothing is acknowledged
+		mustDo(t, c,
+			"XPENDING", "planets", "processing",
+			proto.Array(
+				proto.Int(1),
+				proto.String("1-0"),
+				proto.String("1-0"),
+				proto.Array(proto.Strings("alice", "1")),
+			),
+		)
+	})
 }
 
 func TestStreamAckDeletedEntries(t *testing.T) {

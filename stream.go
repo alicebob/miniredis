@@ -176,6 +176,19 @@ func formatStreamID(id string) (string, error) {
 	return fmt.Sprintf("%d-%d", ts[0], ts[1]), nil
 }
 
+// formatStreamIDs makes full ids out of all the given ones. As in Redis, a
+// command checks all its ids with this before it changes anything.
+func formatStreamIDs(ids []string) ([]string, error) {
+	res := make([]string, len(ids))
+	for i, id := range ids {
+		var err error
+		if res[i], err = formatStreamID(id); err != nil {
+			return nil, errors.New(msgInvalidStreamID)
+		}
+	}
+	return res, nil
+}
+
 func formatStreamRangeBound(id string, start bool, reverse bool) (string, error) {
 	if id == "-" {
 		return "0-0", nil
@@ -418,12 +431,13 @@ func (g *streamGroup) searchPending(id string) (int, *pendingEntry) {
 }
 
 func (g *streamGroup) ack(ids []string) (int, error) {
+	ids, err := formatStreamIDs(ids)
+	if err != nil {
+		return 0, err
+	}
+
 	count := 0
 	for _, id := range ids {
-		if _, err := parseStreamID(id); err != nil {
-			return 0, errors.New(msgInvalidStreamID)
-		}
-
 		pos, entry := g.searchPending(id)
 		if entry == nil {
 			continue
@@ -439,12 +453,13 @@ func (g *streamGroup) ack(ids []string) (int, error) {
 }
 
 func (s *streamKey) delete(ids []string) (int, error) {
+	ids, err := formatStreamIDs(ids)
+	if err != nil {
+		return 0, err
+	}
+
 	count := 0
 	for _, id := range ids {
-		if _, err := parseStreamID(id); err != nil {
-			return 0, errors.New(msgInvalidStreamID)
-		}
-
 		i, entry := s.get(id)
 		if entry == nil {
 			continue
