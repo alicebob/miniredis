@@ -772,21 +772,23 @@ func (db *RedisDB) streamGroup(key, group string) (*streamGroup, error) {
 	return s.groups[group], nil
 }
 
-// fastForward proceeds the current timestamp with duration, works as a time machine
+// fastForward advances key and hash field TTLs without visiting persistent keys.
 func (db *RedisDB) fastForward(duration time.Duration) {
-	for _, key := range db.allKeys() {
-		if value, ok := db.ttl[key]; ok {
-			db.ttl[key] = value - duration
-			db.checkTTL(key)
+	for key, ttl := range db.ttl {
+		// SetTTL can record a TTL before the key exists.
+		if _, exists := db.keys[key]; !exists {
+			continue
 		}
-
-		// Handle hash field TTLs
+		db.ttl[key] = ttl - duration
+		db.checkTTL(key)
+	}
+	// Key expiration may have removed some of these hashes above.
+	for key := range db.hashTTLs {
 		if db.t(key) == keyTypeHash {
 			db.checkHashFieldTTL(key, duration)
 		}
 	}
 }
-
 func (db *RedisDB) checkHashFieldTTL(key string, duration time.Duration) {
 	fieldTTLs, ok := db.hashTTLs[key]
 	if !ok {
