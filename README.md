@@ -65,6 +65,7 @@ Implemented commands:
    - UNWATCH
    - WATCH
  - Server
+   - CONFIG GET/SET notify-keyspace-events (K, E, x only)
    - DBSIZE
    - FLUSHALL
    - FLUSHDB
@@ -275,6 +276,23 @@ Miniredis-level accessor. Combined with SetTime() the expiry stays coherent
 with TIME and (P)EXPIREAT. Note that against the wall clock this makes expiry
 depend on test execution speed, which is why it's not the default.
 
+### Expired key notifications
+
+`CONFIG SET notify-keyspace-events Kx` enables keyspace notifications for
+expired keys. Use `Ex` for keyevent notifications, or `KEx` for both. These
+notifications use the regular `SUBSCRIBE` and `PSUBSCRIBE` commands:
+
+- `__keyspace@<db>__:<key>` receives `expired`.
+- `__keyevent@<db>__:expired` receives the key name.
+
+Notifications are disabled by default; an empty setting disables them again.
+`CONFIG GET notify-keyspace-events` returns the current flags. Only the `K`,
+`E`, and `x` flags and this CONFIG setting are supported; other event classes
+(including hash field expiration) and other CONFIG subcommands/settings are
+not implemented. Keys expire when `FastForward` removes them, or when a
+database access removes them with `ClockTTL` enabled. Explicit deletion,
+including `EXPIRE` with a nonpositive timeout, does not emit `expired`.
+
 ## testing/synctest
 
 miniredis works inside a `testing/synctest` bubble (Go 1.25+). Since real TCP
@@ -371,7 +389,7 @@ Commands which will probably not be implemented:
     - ~~BGSAVE~~
     - ~~BGWRITEAOF~~
     - ~~CLIENT *~~
-    - ~~CONFIG *~~
+    - ~~CONFIG *~~ (except GET/SET notify-keyspace-events)
     - ~~DEBUG *~~
     - ~~LASTSAVE~~
     - ~~MONITOR~~
