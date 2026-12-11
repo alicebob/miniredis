@@ -836,29 +836,29 @@ func (m *Miniredis) cmdXackdel(c *server.Peer, cmd string, args []string) {
 	if !m.isValidCMD(c, cmd, args, atLeast(5)) {
 		return
 	}
-	key, group := args[0], args[1]
-	strategy := "KEEPREF"
-	pos := 2
-	switch strings.ToUpper(args[pos]) {
-	case "KEEPREF", "DELREF", "ACKED":
-		strategy = strings.ToUpper(args[pos])
-		pos++
-	}
-	if len(args) < pos+2 || !strings.EqualFold(args[pos], "IDS") {
-		c.WriteError(msgSyntaxError)
-		return
-	}
-	n, err := strconv.Atoi(args[pos+1])
-	if err != nil || n <= 0 {
-		c.WriteError("ERR Number of IDs must be a positive integer")
-		return
-	}
-	ids := args[pos+2:]
-	if n != len(ids) {
-		c.WriteError("ERR The `numids` parameter must match the number of arguments")
-		return
-	}
 	withTx(m, c, func(c *server.Peer, ctx *connCtx) {
+		key, group := args[0], args[1]
+		strategy := "KEEPREF"
+		pos := 2
+		switch strings.ToUpper(args[pos]) {
+		case "KEEPREF", "DELREF", "ACKED":
+			strategy = strings.ToUpper(args[pos])
+			pos++
+		}
+		if len(args) < pos+2 || !strings.EqualFold(args[pos], "IDS") {
+			c.WriteError(msgSyntaxError)
+			return
+		}
+		n, err := strconv.ParseInt(args[pos+1], 10, 64)
+		if err != nil || n <= 0 || strconv.FormatInt(n, 10) != args[pos+1] {
+			c.WriteError("ERR Number of IDs must be a positive integer")
+			return
+		}
+		ids := args[pos+2:]
+		if n != int64(len(ids)) {
+			c.WriteError("ERR The `numids` parameter must match the number of arguments")
+			return
+		}
 		db := m.db(ctx.selectedDB)
 		s, err := db.stream(key)
 		if err != nil {
@@ -870,7 +870,7 @@ func (m *Miniredis) cmdXackdel(c *server.Peer, cmd string, args []string) {
 			g = s.groups[group]
 		}
 		if g == nil {
-			c.WriteLen(n)
+			c.WriteLen(len(ids))
 			for range ids {
 				c.WriteInt(-1)
 			}
@@ -885,7 +885,7 @@ func (m *Miniredis) cmdXackdel(c *server.Peer, cmd string, args []string) {
 				return
 			}
 		}
-		c.WriteLen(n)
+		c.WriteLen(len(ids))
 		for _, id := range normalized {
 			_, pending := g.searchPending(id)
 			if pending == nil {
