@@ -130,3 +130,30 @@ func TestNotifyKeyspaceConfig(t *testing.T) {
 	mustContain(t, c, "CONFIG", "GET", "wrong number")
 	mustContain(t, c, "CONFIG", "RESETSTAT", "unknown subcommand")
 }
+
+func TestNotifyKeyspaceConfigPatterns(t *testing.T) {
+	_, c := runWithClient(t)
+	mustOK(t, c, "CONFIG", "SET", "NOTIFY-KEYSPACE-EVENTS", "KEx")
+	for _, tc := range []struct {
+		query string
+		name  string
+	}{
+		{"notify-keyspace-events", "notify-keyspace-events"},
+		{"NOTIFY-KEYSPACE-EVENTS", "NOTIFY-KEYSPACE-EVENTS"},
+		{"NoTiFy-KeYsPaCe-EvEnTs", "NoTiFy-KeYsPaCe-EvEnTs"},
+		{"notify-*", "notify-keyspace-events"},
+		{"NoTiFy-*", "notify-keyspace-events"},
+		{"[N]OTIFY-*", "notify-keyspace-events"},
+		{"*", "notify-keyspace-events"},
+		{"NoTiFy-missing*", ""},
+		{`notify-\keyspace-events`, ""},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			want := proto.Array()
+			if tc.name != "" {
+				want = proto.Strings(tc.name, "xKE")
+			}
+			mustDo(t, c, "CONFIG", "GET", tc.query, want)
+		})
+	}
+}

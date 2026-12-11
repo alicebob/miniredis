@@ -51,13 +51,20 @@ func (m *Miniredis) cmdConfig(c *server.Peer, cmd string, args []string) {
 
 	withTx(m, c, func(c *server.Peer, ctx *connCtx) {
 		if subcmd == "get" {
-			pat := patternRE(args[1])
-			if pat == nil || !pat.MatchString("notify-keyspace-events") {
+			name := args[1]
+			matches := strings.ToLower(name) == "notify-keyspace-events"
+			if strings.ContainsAny(name, "[*?") {
+				pat := patternRE(strings.ToLower(name))
+				matches = pat != nil && pat.MatchString("notify-keyspace-events")
+				// Patterns return the canonical name; exact queries echo their spelling.
+				name = "notify-keyspace-events"
+			}
+			if !matches {
 				c.WriteMapLen(0)
 				return
 			}
 			c.WriteMapLen(1)
-			c.WriteBulk("notify-keyspace-events")
+			c.WriteBulk(name)
 			c.WriteBulk(m.notifyFlags)
 			return
 		}
