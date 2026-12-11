@@ -2342,3 +2342,43 @@ func TestXackdel(t *testing.T) {
 	mustDo(t, c, "XACKDEL", "orders", "notify", "ACKED", "IDS", "1", "1-0", proto.Array(proto.Int(1)))
 	mustDo(t, c, "XRANGE", "orders", "-", "+", proto.Array())
 }
+
+func TestXackdelValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		err  string
+	}{
+		{"syntax", []string{"unknown", "IDS", "1", "1-0"}, msgSyntaxError},
+		{"missing IDS", []string{"KEEPREF", "1", "1-0"}, msgSyntaxError},
+		{"duplicate policy", []string{"KEEPREF", "ACKED", "IDS", "1", "1-0"}, msgSyntaxError},
+		{"positive sign", []string{"IDS", "+1", "1-0"}, "ERR Number of IDs must be a positive integer"},
+		{"leading zero", []string{"IDS", "01", "1-0"}, "ERR Number of IDs must be a positive integer"},
+		{"zero", []string{"IDS", "0", "1-0"}, "ERR Number of IDs must be a positive integer"},
+		{"negative", []string{"IDS", "-1", "1-0"}, "ERR Number of IDs must be a positive integer"},
+		{"overflow", []string{"IDS", "9223372036854775808", "1-0"}, "ERR Number of IDs must be a positive integer"},
+		{"count mismatch", []string{"IDS", "2", "1-0"}, "ERR The `numids` parameter must match the number of arguments"},
+		{"invalid ID", []string{"IDS", "2", "1-0", "invalid"}, msgInvalidStreamID},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, c := runWithClient(t)
+			mustDo(t, c, "XADD", "orders", "1-0", "id", "42", proto.String("1-0"))
+			mustOK(t, c, "XGROUP", "CREATE", "orders", "stock", "0")
+			entry := proto.Array(proto.Array(proto.String("orders"), proto.Array(proto.Array(proto.String("1-0"), proto.Strings("id", "42")))))
+			mustDo(t, c, "XREADGROUP", "GROUP", "stock", "worker", "STREAMS", "orders", ">", entry)
+			args := append([]string{"XACKDEL", "orders", "stock"}, tc.args...)
+			mustDo(t, c, append(args, proto.Error(tc.err))...)
+
+			mustOK(t, c, "MULTI")
+			mustDo(t, c, "SET", "marker", "before", proto.Inline("QUEUED"))
+			mustDo(t, c, append(args, proto.Inline("QUEUED"))...)
+			mustDo(t, c, "SET", "marker", "after", proto.Inline("QUEUED"))
+			mustDo(t, c, "EXEC", proto.Array(proto.Inline("OK"), proto.Error(tc.err), proto.Inline("OK")))
+			mustDo(t, c, "GET", "marker", proto.String("after"))
+			must1(t, c, "XLEN", "orders")
+			mustDo(t, c, "XPENDING", "orders", "stock", proto.Array(proto.Int(1), proto.String("1-0"), proto.String("1-0"), proto.Array(proto.Strings("worker", "1"))))
+			mustDo(t, c, "XACKDEL", "orders", "stock", "IDS", "1", "1-0", proto.Array(proto.Int(1)))
+			must0(t, c, "XLEN", "orders")
+		})
+	}
+}

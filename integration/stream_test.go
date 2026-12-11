@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -1047,4 +1048,42 @@ func TestXackdel(t *testing.T) {
 		c.Error("must match", "XACKDEL", "missing", "group", "IDS", "2", "1-0")
 		c.Error("syntax", "XACKDEL", "missing", "group", "invalid", "IDS", "1", "1-0")
 	})
+}
+
+func TestXackdelValidation(t *testing.T) {
+	skip(t)
+	for _, args := range [][]string{
+		{"unknown", "IDS", "1", "1-0"},
+		{"KEEPREF", "1", "1-0"},
+		{"KEEPREF", "ACKED", "IDS", "1", "1-0"},
+		{"IDS", "+1", "1-0"},
+		{"IDS", "01", "1-0"},
+		{"IDS", "0", "1-0"},
+		{"IDS", "-1", "1-0"},
+		{"IDS", "9223372036854775808", "1-0"},
+		{"IDS", "2", "1-0"},
+		{"IDS", "2", "1-0", "invalid"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			testRaw(t, func(c *client) {
+				c.Do("XADD", "orders", "1-0", "id", "42")
+				c.Do("XGROUP", "CREATE", "orders", "stock", "0")
+				c.Do("XREADGROUP", "GROUP", "stock", "worker", "STREAMS", "orders", ">")
+				command := append([]string{"orders", "stock"}, args...)
+				c.Error("ERR", "XACKDEL", command...)
+				c.Do("MULTI")
+				c.Do("SET", "marker", "before")
+				c.Do("XACKDEL", command...)
+				c.Do("SET", "marker", "after")
+				c.Do("EXEC")
+				c.Do("GET", "marker")
+				c.Do("XLEN", "orders")
+				c.Do("XPENDING", "orders", "stock")
+				c.Do("MULTI")
+				c.Do("XACKDEL", "orders", "stock", "IDS", "1", "1-0")
+				c.Do("EXEC")
+				c.Do("XLEN", "orders")
+			})
+		})
+	}
 }
