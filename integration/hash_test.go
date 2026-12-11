@@ -462,3 +462,62 @@ func TestHTTL(t *testing.T) {
 		})
 	})
 }
+
+func TestHsetexImmediateExpiration(t *testing.T) {
+	skip(t)
+	for _, mode := range []string{"EXAT", "PXAT"} {
+		t.Run(mode, func(t *testing.T) {
+			testRaw2(t, func(c, watcher *client) {
+				c.Do("HSETEX", "new", mode, "1", "FIELDS", "2", "f1", "v1", "f2", "v2")
+				c.Do("HGET", "new", "f1")
+				c.Do("HEXISTS", "new", "f2")
+				c.Do("EXISTS", "new")
+
+				c.Do("HSET", "mixed", "f1", "old1", "f2", "old2", "keep", "value")
+				c.Do("EXPIRE", "mixed", "100")
+				c.Do("HEXPIRE", "mixed", "50", "FIELDS", "1", "f1")
+				c.Do("HSETEX", "mixed", mode, "1", "FIELDS", "3", "f1", "v1", "f2", "v2", "f1", "again")
+				c.Do("HGETALL", "mixed")
+				c.Do("TTL", "mixed")
+				c.Do("HPTTL", "mixed", "FIELDS", "1", "f1")
+
+				for _, condition := range []string{"FNX", "FXX"} {
+					c.Do("HSET", "conditional", "f1", "old")
+					watcher.Do("WATCH", "conditional")
+					c.Do("HSETEX", "conditional", condition, mode, "1", "FIELDS", "2", "f1", "v1", "missing", "v2")
+					c.Do("HGETALL", "conditional")
+					watcher.Do("MULTI")
+					watcher.Do("PING")
+					watcher.Do("EXEC")
+					watcher.Do("WATCH", "conditional")
+					c.Do("HSETEX", "conditional", condition, mode, "1", "FIELDS", "1", "f1", "v1")
+					c.Do("EXISTS", "conditional")
+					watcher.Do("MULTI")
+					watcher.Do("PING")
+					watcher.Do("EXEC")
+					c.Do("DEL", "conditional")
+				}
+
+				watcher.Do("WATCH", "absent")
+				c.Do("MULTI")
+				c.Do("HSETEX", "absent", "FNX", mode, "1", "FIELDS", "1", "f", "v")
+				c.Do("EXISTS", "absent")
+				c.Do("EXEC")
+				watcher.Do("MULTI")
+				watcher.Do("PING")
+				watcher.Do("EXEC")
+
+				future := "4000000000"
+				if mode == "PXAT" {
+					future = "4000000000000"
+				}
+				c.Do("HSETEX", "future", mode, future, "FIELDS", "1", "f", "value")
+				c.Do("HGET", "future", "f")
+				c.Do("HSETEX", "keep", "EX", "100", "FIELDS", "1", "f", "value")
+				c.Do("HSETEX", "keep", "KEEPTTL", "FIELDS", "1", "f", "updated")
+				c.Do("HGET", "keep", "f")
+				c.Do("HTTL", "keep", "FIELDS", "1", "f")
+			})
+		})
+	}
+}
