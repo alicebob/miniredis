@@ -2086,8 +2086,16 @@ func (m *Miniredis) cmdZrandmember(c *server.Peer, cmd string, args []string) {
 			}
 		}
 		if opts.withScores {
-			c.WriteLen(len(members) * 2)
+			// in RESP3 the reply is an array of [member, score] pairs
+			if c.Resp3 {
+				c.WriteLen(len(members))
+			} else {
+				c.WriteLen(len(members) * 2)
+			}
 			for _, m := range members {
+				if c.Resp3 {
+					c.WriteLen(2)
+				}
 				c.WriteBulk(m)
 				c.WriteFloat(db.ssetScore(opts.key, m))
 			}

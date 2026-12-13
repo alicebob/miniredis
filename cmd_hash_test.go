@@ -686,6 +686,34 @@ func TestHashRandField(t *testing.T) {
 		proto.Error(msgInvalidInt),
 	)
 
+	t.Run("RESP3", func(t *testing.T) {
+		s, c := runWithClient(t)
+		useRESP3(t, c)
+		s.HSet("one", "foo", "bar")
+
+		mustDo(t, c,
+			"HRANDFIELD", "one", "1", "WITHVALUES",
+			proto.Array(
+				proto.Array(proto.String("foo"), proto.String("bar")),
+			),
+		)
+		mustDo(t, c,
+			"HRANDFIELD", "one", "-2", "WITHVALUES",
+			proto.Array(
+				proto.Array(proto.String("foo"), proto.String("bar")),
+				proto.Array(proto.String("foo"), proto.String("bar")),
+			),
+		)
+		mustDo(t, c,
+			"HRANDFIELD", "one", "0", "WITHVALUES",
+			proto.Array(),
+		)
+		mustDo(t, c,
+			"HRANDFIELD", "nosuch", "1", "WITHVALUES",
+			proto.Array(),
+		)
+	})
+
 	t.Run("wrong type", func(t *testing.T) {
 		s, c := runWithClient(t)
 

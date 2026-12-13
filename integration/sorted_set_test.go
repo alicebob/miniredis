@@ -1245,6 +1245,15 @@ func TestZrandmember(t *testing.T) {
 		c.Error("wrong kind", "ZRANDMEMBER", "str")
 		c.Error("not an integer", "ZRANDMEMBER", "q", "two")
 	})
+
+	testRESP3(t, func(c *client) {
+		c.Do("ZADD", "z", "1", "one")
+		c.Do("ZRANDMEMBER", "z", "1", "WITHSCORES")
+		c.Do("ZRANDMEMBER", "z", "-2", "WITHSCORES")
+		c.Do("ZRANDMEMBER", "z", "0", "WITHSCORES")
+		c.Do("ZRANDMEMBER", "nosuch", "1", "WITHSCORES")
+		c.Do("ZRANDMEMBER", "z", "1")
+	})
 }
 
 func TestZMScore(t *testing.T) {

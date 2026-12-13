@@ -393,6 +393,15 @@ func TestHrandfield(t *testing.T) {
 		c.Do("SET", "nothash", "1")
 		c.Error("wrong kind of value", "HRANDFIELD", "nothash")
 	})
+
+	testRESP3(t, func(c *client) {
+		c.Do("HSET", "one", "foo", "bar")
+		c.Do("HRANDFIELD", "one", "1", "WITHVALUES")
+		c.Do("HRANDFIELD", "one", "-2", "WITHVALUES")
+		c.Do("HRANDFIELD", "one", "0", "WITHVALUES")
+		c.Do("HRANDFIELD", "nosuch", "1", "WITHVALUES")
+		c.Do("HRANDFIELD", "one", "1")
+	})
 }
 
 func TestHTTL(t *testing.T) {
