@@ -633,13 +633,14 @@ func (m *Miniredis) makeCmdZinter(store bool) func(c *server.Peer, cmd string, a
 				size *= 2
 			}
 			c.WriteLen(size)
-			for _, l := range sortedKeys(sset) {
+			ss := sortedSet(sset)
+			for _, el := range ss.byScore(asc) {
 				if opts.WithScores && c.Resp3 {
 					c.WriteLen(2)
 				}
-				c.WriteBulk(l)
+				c.WriteBulk(el.member)
 				if opts.WithScores {
-					c.WriteFloat(sset[l])
+					c.WriteFloat(el.score)
 				}
 			}
 		})
@@ -2338,13 +2339,4 @@ func parseLexrange(s string) (string, bool, error) {
 	default:
 		return "", false, errors.New(msgInvalidRangeItem)
 	}
-}
-
-func sortedKeys(m map[string]float64) []string {
-	var keys []string
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }

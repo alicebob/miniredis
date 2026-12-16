@@ -1951,6 +1951,28 @@ func TestZinter(t *testing.T) {
 	}
 	// it's the same code as ZINTERSTORE, so see TestZinterstore()
 
+	t.Run("order", func(t *testing.T) {
+		s.ZAdd("o1", 3, "a")
+		s.ZAdd("o1", 1, "b")
+		s.ZAdd("o1", 1, "c")
+		s.ZAdd("o2", 1, "a")
+		s.ZAdd("o2", 1, "b")
+		s.ZAdd("o2", 1, "c")
+		// by score, then by member
+		mustDo(t, c,
+			"ZINTER", "2", "o1", "o2",
+			proto.Strings("b", "c", "a"),
+		)
+		mustDo(t, c,
+			"ZINTER", "2", "o1", "o2", "WITHSCORES",
+			proto.Strings("b", "2", "c", "2", "a", "4"),
+		)
+		mustDo(t, c,
+			"ZINTER", "2", "o1", "o2", "WEIGHTS", "1", "-1", "WITHSCORES",
+			proto.Strings("b", "0", "c", "0", "a", "2"),
+		)
+	})
+
 	useRESP3(t, c)
 	t.Run("RESP3", func(t *testing.T) {
 		mustDo(t, c,
@@ -1962,6 +1984,14 @@ func TestZinter(t *testing.T) {
 			proto.Array(
 				proto.Array(proto.String("field1"), proto.Float(2)),
 				proto.Array(proto.String("field2"), proto.Float(4)),
+			),
+		)
+		mustDo(t, c,
+			"ZINTER", "2", "o1", "o2", "WITHSCORES",
+			proto.Array(
+				proto.Array(proto.String("b"), proto.Float(2)),
+				proto.Array(proto.String("c"), proto.Float(2)),
+				proto.Array(proto.String("a"), proto.Float(4)),
 			),
 		)
 		mustDo(t, c,

@@ -910,6 +910,16 @@ func TestZinter(t *testing.T) {
 		c.Do("ZINTER", "2", "q1", "q2")
 		c.DoSorted("ZINTER", "2", "q1", "q2", "WITHSCORES")
 
+		// order is by score, then by member
+		c.Do("ZADD", "o1", "3", "a", "1", "b", "1", "c")
+		c.Do("ZADD", "o2", "1", "a", "1", "b", "1", "c")
+		c.Do("ZINTER", "2", "o1", "o2")
+		c.Do("ZINTER", "2", "o1", "o2", "WITHSCORES")
+		c.Do("ZINTER", "2", "o1", "o2", "WEIGHTS", "1", "-1", "WITHSCORES")
+		c.Do("ZINTER", "2", "o1", "o2", "AGGREGATE", "max", "WITHSCORES")
+		c.Do("SADD", "o3", "a", "b", "c")
+		c.Do("ZINTER", "2", "o1", "o3", "WITHSCORES")
+
 		// Error cases
 		c.Error("wrong number", "ZINTER")
 		c.Error("wrong number", "ZINTER", "noint")
@@ -936,6 +946,9 @@ func TestZinter(t *testing.T) {
 		c.Do("ZINTER", "2", "h1", "h2", "WITHSCORES")
 		c.Do("ZINTER", "2", "h1", "h2", "AGGREGATE", "min", "WITHSCORES")
 		c.Do("ZINTER", "2", "h1", "nosuch", "WITHSCORES")
+		c.Do("ZADD", "o1", "3", "a", "1", "b", "1", "c")
+		c.Do("ZADD", "o2", "1", "a", "1", "b", "1", "c")
+		c.Do("ZINTER", "2", "o1", "o2", "WITHSCORES")
 	})
 
 	// ZINTERSTORE
