@@ -649,8 +649,16 @@ func (m *Miniredis) cmdHrandfield(c *server.Peer, cmd string, args []string) {
 		}
 
 		if opts.withValues {
-			peer.WriteMapLen(len(members))
+			// in RESP3 the reply is an array of [field, value] pairs
+			if peer.Resp3 {
+				peer.WriteLen(len(members))
+			} else {
+				peer.WriteLen(len(members) * 2)
+			}
 			for _, m := range members {
+				if peer.Resp3 {
+					peer.WriteLen(2)
+				}
 				peer.WriteBulk(m)
 				peer.WriteBulk(db.hashGet(opts.key, m))
 			}

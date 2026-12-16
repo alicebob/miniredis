@@ -3221,6 +3221,34 @@ func TestSortedSetRandmember(t *testing.T) {
 			proto.Error(msgWrongType),
 		)
 	})
+
+	t.Run("RESP3", func(t *testing.T) {
+		s, c := runWithClient(t)
+		useRESP3(t, c)
+		s.ZAdd("z", 1, "one")
+
+		mustDo(t, c,
+			"ZRANDMEMBER", "z", "1", "WITHSCORES",
+			proto.Array(
+				proto.Array(proto.String("one"), proto.Float(1)),
+			),
+		)
+		mustDo(t, c,
+			"ZRANDMEMBER", "z", "-2", "WITHSCORES",
+			proto.Array(
+				proto.Array(proto.String("one"), proto.Float(1)),
+				proto.Array(proto.String("one"), proto.Float(1)),
+			),
+		)
+		mustDo(t, c,
+			"ZRANDMEMBER", "z", "0", "WITHSCORES",
+			proto.Array(),
+		)
+		mustDo(t, c,
+			"ZRANDMEMBER", "nosuch", "1", "WITHSCORES",
+			proto.Array(),
+		)
+	})
 }
 
 // Test BZPOPMIN
