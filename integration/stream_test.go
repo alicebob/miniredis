@@ -209,6 +209,20 @@ func TestStream(t *testing.T) {
 		})
 	})
 
+	t.Run("<ms>-* IDs", func(t *testing.T) {
+		testRaw(t, func(c *client) {
+			c.Do("XADD", "planets", "0-*", "name", "Mercury")
+			c.Do("XADD", "planets", "3-*", "name", "Venus")
+			c.Do("XADD", "planets", "3-*", "name", "Earth")
+			c.Error("equal or smaller", "XADD", "planets", "2-*", "name", "Mars")
+			c.Error("equal or smaller", "XADD", "planets", "0-*", "name", "Mars")
+			c.Do("XDEL", "planets", "3-1")
+			c.Error("equal or smaller", "XADD", "planets", "2-*", "name", "Mars")
+			c.Do("XADD", "planets", "3-*", "name", "Mars")
+			c.Do("XRANGE", "planets", "-", "+")
+		})
+	})
+
 	t.Run("FLUSHALL", func(t *testing.T) {
 		testRaw(t, func(c *client) {
 			c.Do("XADD", "planets", "0-1", "name", "Mercury")

@@ -129,6 +129,36 @@ func TestStreamAdd(t *testing.T) {
 		)
 	})
 
+	t.Run("XADD <ms>-*", func(t *testing.T) {
+		mustDo(t, c,
+			"XADD", "seq", "0-*", "one", "1",
+			proto.String("0-1"),
+		)
+		mustDo(t, c,
+			"XADD", "seq", "3-*", "two", "2",
+			proto.String("3-0"),
+		)
+		mustDo(t, c,
+			"XADD", "seq", "3-*", "three", "3",
+			proto.String("3-1"),
+		)
+		mustDo(t, c,
+			"XADD", "seq", "2-*", "four", "4",
+			proto.Error(msgStreamIDTooSmall),
+		)
+		mustDo(t, c,
+			"XADD", "seq", "0-*", "four", "4",
+			proto.Error(msgStreamIDTooSmall),
+		)
+		mustDo(t, c,
+			"XLEN", "seq",
+			proto.Int(3),
+		)
+
+		_, err := s.XAdd("seq", "2-*", []string{"four", "4"})
+		mustFail(t, err, msgStreamIDTooSmall)
+	})
+
 	t.Run("XADD MAXLEN", func(t *testing.T) {
 		now := time.Date(2001, 1, 1, 4, 4, 5, 4000000, time.UTC)
 		s.SetTime(now)
