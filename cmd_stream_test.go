@@ -831,6 +831,88 @@ func TestStreamGroup(t *testing.T) {
 	})
 }
 
+// Test the ID and the options of XGROUP CREATE
+func TestStreamGroupCreate(t *testing.T) {
+	_, c := runWithClient(t)
+
+	mustDo(t, c, "XADD", "planets", "1-0", "name", "Mercury", proto.String("1-0"))
+	mustDo(t, c, "XADD", "planets", "2-0", "name", "Venus", proto.String("2-0"))
+
+	t.Run("full IDs", func(t *testing.T) {
+		for id, want := range map[string]string{
+			"0":    "0-0",
+			"1":    "1-0",
+			"01-0": "1-0",
+			"2-1":  "2-1",
+		} {
+			mustOK(t, c, "XGROUP", "CREATE", "planets", "processing", id)
+			mustDo(t, c,
+				"XINFO", "GROUPS", "planets",
+				proto.Array(
+					proto.Array(
+						proto.String("name"), proto.String("processing"),
+						proto.String("consumers"), proto.Int(0),
+						proto.String("pending"), proto.Int(0),
+						proto.String("last-delivered-id"), proto.String(want),
+						proto.String("entries-read"), proto.Nil,
+						proto.String("lag"), proto.Int(2),
+					),
+				),
+			)
+			mustDo(t, c, "XGROUP", "DESTROY", "planets", "processing", proto.Int(1))
+		}
+	})
+
+	t.Run("invalid IDs", func(t *testing.T) {
+		for _, id := range []string{"abc", "1-abc", "2-", "-", "+", "-1", "18446744073709551616"} {
+			mustDo(t, c,
+				"XGROUP", "CREATE", "planets", "processing", id,
+				proto.Error(msgInvalidStreamID),
+			)
+		}
+		mustDo(t, c, "XINFO", "GROUPS", "planets", proto.Array())
+
+		// the stream isn't created
+		mustDo(t, c,
+			"XGROUP", "CREATE", "moons", "processing", "abc", "MKSTREAM",
+			proto.Error(msgInvalidStreamID),
+		)
+		must0(t, c, "EXISTS", "moons")
+
+		// the key is checked first, the group last
+		mustDo(t, c,
+			"XGROUP", "CREATE", "moons", "processing", "abc",
+			proto.Error(msgXgroupKeyNotFound),
+		)
+		mustOK(t, c, "SET", "str", "value")
+		mustDo(t, c,
+			"XGROUP", "CREATE", "str", "processing", "abc", "MKSTREAM",
+			proto.Error(msgWrongType),
+		)
+		mustOK(t, c, "XGROUP", "CREATE", "planets", "processing", "$")
+		mustDo(t, c,
+			"XGROUP", "CREATE", "planets", "processing", "abc",
+			proto.Error(msgInvalidStreamID),
+		)
+		mustDo(t, c, "XGROUP", "DESTROY", "planets", "processing", proto.Int(1))
+	})
+
+	t.Run("options", func(t *testing.T) {
+		mustDo(t, c,
+			"XGROUP", "CREATE", "planets", "processing", "0", "FOO",
+			proto.Error("ERR unknown subcommand or wrong number of arguments for 'CREATE'. Try XGROUP HELP."),
+		)
+		mustDo(t, c, "XINFO", "GROUPS", "planets", proto.Array())
+		mustDo(t, c,
+			"XGROUP", "CREATE", "moons", "processing", "$", "MKSTREEM",
+			proto.Error("ERR unknown subcommand or wrong number of arguments for 'CREATE'. Try XGROUP HELP."),
+		)
+		must0(t, c, "EXISTS", "moons")
+		mustOK(t, c, "XGROUP", "CREATE", "moons", "processing", "0", "mkstream")
+		must1(t, c, "EXISTS", "moons")
+	})
+}
+
 // Test XREADGROUP
 func TestStreamReadGroup(t *testing.T) {
 	_, c := runWithClient(t)

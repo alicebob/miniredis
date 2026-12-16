@@ -498,6 +498,32 @@ func TestStreamGroup(t *testing.T) {
 		})
 	})
 
+	t.Run("XGROUP CREATE ID", func(t *testing.T) {
+		testRaw(t, func(c *client) {
+			c.Do("XGROUP", "CREATE", "planets", "processing", "0", "MKSTREAM")
+			c.Do("XINFO", "GROUPS", "planets")
+			c.Do("XGROUP", "DESTROY", "planets", "processing")
+			c.Do("XGROUP", "CREATE", "planets", "processing", "01")
+			c.Do("XINFO", "GROUPS", "planets")
+			c.Do("XGROUP", "DESTROY", "planets", "processing")
+
+			c.Error("Invalid stream ID", "XGROUP", "CREATE", "planets", "processing", "abc")
+			c.Error("Invalid stream ID", "XGROUP", "CREATE", "planets", "processing", "-")
+			c.Error("Invalid stream ID", "XGROUP", "CREATE", "planets", "processing", "-1")
+			c.Error("Invalid stream ID", "XGROUP", "CREATE", "planets", "processing", "18446744073709551616")
+			c.Error("Invalid stream ID", "XGROUP", "CREATE", "moons", "processing", "abc", "MKSTREAM")
+			c.Do("EXISTS", "moons")
+			c.Error("to exist", "XGROUP", "CREATE", "moons", "processing", "abc")
+			c.Do("XGROUP", "CREATE", "planets", "processing", "$")
+			c.Error("Invalid stream ID", "XGROUP", "CREATE", "planets", "processing", "abc")
+
+			c.Error("wrong number of arguments for 'CREATE'", "XGROUP", "CREATE", "planets", "other", "$", "FOO")
+			c.Error("wrong number of arguments for 'CREATE'", "XGROUP", "CREATE", "moons", "processing", "$", "MKSTREEM")
+			c.Do("EXISTS", "moons")
+			c.Do("XINFO", "GROUPS", "planets")
+		})
+	})
+
 	t.Run("XREADGROUP", func(t *testing.T) {
 		testRaw(t, func(c *client) {
 			c.Do("XGROUP", "CREATE", "planets", "processing", "$", "MKSTREAM")
