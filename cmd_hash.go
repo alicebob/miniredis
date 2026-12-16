@@ -1104,6 +1104,12 @@ func (m *Miniredis) cmdHsetex(c *server.Peer, cmd string, args []string) {
 		// Set all fields
 		for i, field := range opts.fields {
 			db.hashSet(opts.key, field, opts.values[i])
+			if (opts.ttlMode == "EXAT" || opts.ttlMode == "PXAT") && ttl <= 0 {
+				// Absolute deadlines at or before now expire the field immediately.
+				delete(db.hashKeys[opts.key], field)
+				delete(db.hashTTLs[opts.key], field)
+				continue
+			}
 
 			if keepTTL {
 				// Don't touch existing TTL
@@ -1125,6 +1131,9 @@ func (m *Miniredis) cmdHsetex(c *server.Peer, cmd string, args []string) {
 					delete(fieldTTLs, field)
 				}
 			}
+		}
+		if len(db.hashKeys[opts.key]) == 0 {
+			db.del(opts.key, true)
 		}
 
 		c.WriteInt(1)

@@ -1951,6 +1951,40 @@ func TestHsetex(t *testing.T) {
 	})
 }
 
+func TestHsetexImmediateExpiration(t *testing.T) {
+	for _, mode := range []string{"EXAT", "PXAT"} {
+		for _, offset := range []time.Duration{-time.Second, 0} {
+			t.Run(fmt.Sprintf("%s/%s", mode, offset), func(t *testing.T) {
+				s, c := runWithClient(t)
+				now := time.Unix(1700000000, 0)
+				s.SetTime(now)
+				deadline := now.Add(offset).Unix()
+				if mode == "PXAT" {
+					deadline = now.Add(offset).UnixMilli()
+				}
+				ts := strconv.FormatInt(deadline, 10)
+
+				must1(t, c, "HSETEX", "new", mode, ts, "FIELDS", "2", "f1", "v1", "f2", "v2")
+				mustDo(t, c, "HGET", "new", "f1", proto.Nil)
+				must0(t, c, "HEXISTS", "new", "f2")
+				must0(t, c, "EXISTS", "new")
+				_, hasTTLs := s.DB(0).hashTTLs["new"]
+				equals(t, false, hasTTLs)
+
+				mustDo(t, c, "HSET", "mixed", "f1", "old1", "f2", "old2", "keep", "value", proto.Int(3))
+				must1(t, c, "EXPIRE", "mixed", "100")
+				mustDo(t, c, "HEXPIRE", "mixed", "50", "FIELDS", "1", "f1", proto.Ints(1))
+				must1(t, c, "HSETEX", "mixed", mode, ts, "FIELDS", "3", "f1", "v1", "f2", "v2", "f1", "again")
+				mustDo(t, c, "HGET", "mixed", "f1", proto.Nil)
+				must0(t, c, "HEXISTS", "mixed", "f2")
+				mustDo(t, c, "HGETALL", "mixed", proto.Strings("keep", "value"))
+				mustDo(t, c, "TTL", "mixed", proto.Int(100))
+				mustDo(t, c, "HPTTL", "mixed", "FIELDS", "1", "f1", proto.Ints(-2))
+			})
+		}
+	}
+}
+
 func TestDirectHashFieldTTL(t *testing.T) {
 	s := NewMiniRedis()
 	defer s.Close()
