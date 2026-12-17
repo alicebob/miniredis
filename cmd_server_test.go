@@ -67,6 +67,14 @@ func TestCmdServer(t *testing.T) {
 		mustOK(t, c,
 			"FLUSHALL", "ASYNC",
 		)
+
+		mustOK(t, c,
+			"FLUSHDB", "SYNC",
+		)
+
+		mustOK(t, c,
+			"FLUSHALL", "SYNC",
+		)
 	}
 
 	{
@@ -97,6 +105,11 @@ func TestCmdServer(t *testing.T) {
 
 		mustDo(t, c,
 			"FLUSHALL", "ASYNC", "ASYNC",
+			proto.Error("ERR syntax error"),
+		)
+
+		mustDo(t, c,
+			"FLUSHALL", "SYNC", "ASYNC",
 			proto.Error("ERR syntax error"),
 		)
 	}
