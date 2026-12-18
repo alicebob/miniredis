@@ -578,12 +578,16 @@ func (m *Miniredis) cmdRestore(c *server.Peer, cmd string, args []string) {
 
 		db.stringSet(opts.key, opts.serializedValue)
 
-		if ttl != 0 {
-			if opts.absTtl {
-				db.ttl[opts.key] = m.at(int64(ttl), time.Millisecond)
-			} else {
-				db.ttl[opts.key] = time.Duration(ttl) * time.Millisecond
-			}
+		if ttl == 0 {
+			// No TTL in the restore means no TTL on the restored key,
+			// also when it replaces a key which had one.
+			delete(db.ttl, opts.key)
+		} else if opts.absTtl {
+			db.ttl[opts.key] = m.at(int64(ttl), time.Millisecond)
+			// An absolute deadline in the past expires the key right away.
+			db.checkTTL(opts.key)
+		} else {
+			db.ttl[opts.key] = time.Duration(ttl) * time.Millisecond
 		}
 
 		c.WriteOK()

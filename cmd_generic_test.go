@@ -761,6 +761,19 @@ func TestRestore(t *testing.T) {
 		equals(t, 10000*time.Millisecond, s.TTL("key-c"))
 	})
 
+	t.Run("overwrite existing key drops its ttl", func(t *testing.T) {
+		mustOK(t, c, "SET", "expiring-key", "old-value", "EX", "100")
+		mustOK(t, c, "RESTORE", "expiring-key", "0", "new-value", "REPLACE")
+		s.CheckGet(t, "expiring-key", "new-value")
+		equals(t, time.Duration(0), s.TTL("expiring-key"))
+	})
+
+	t.Run("absolute ttl in the past", func(t *testing.T) {
+		s.SetTime(time.UnixMilli(1234567890))
+		mustOK(t, c, "RESTORE", "past-key", "1234567889", "value", "ABSTTL")
+		must0(t, c, "EXISTS", "past-key")
+	})
+
 	t.Run("parse errors", func(t *testing.T) {
 		mustDo(t, c,
 			"RESTORE",
