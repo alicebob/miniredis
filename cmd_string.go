@@ -469,6 +469,7 @@ func (m *Miniredis) cmdGetex(c *server.Peer, cmd string, args []string) {
 			return
 		}
 
+		value := db.stringGet(opts.key)
 		switch {
 		case opts.persist:
 			if _, ok := db.ttl[opts.key]; ok {
@@ -478,9 +479,12 @@ func (m *Miniredis) cmdGetex(c *server.Peer, cmd string, args []string) {
 		case opts.ttl != 0:
 			db.ttl[opts.key] = opts.ttl
 			db.incr(opts.key)
+			// An absolute deadline in the past expires the key right
+			// away, after its value has been read.
+			db.checkTTL(opts.key)
 		}
 
-		c.WriteBulk(db.stringGet(opts.key))
+		c.WriteBulk(value)
 	})
 }
 

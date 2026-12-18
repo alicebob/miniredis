@@ -865,6 +865,20 @@ func TestGetex(t *testing.T) {
 		equals(t, 23*time.Millisecond, s.TTL("withpxat"))
 	})
 
+	t.Run("EXAT in the past", func(t *testing.T) {
+		s.SetTime(time.Unix(100, 0))
+		s.Set("past", "bar")
+		mustDo(t, c, "GETEX", "past", "EXAT", "99", proto.String("bar"))
+		must0(t, c, "EXISTS", "past")
+	})
+
+	t.Run("PXAT in the past", func(t *testing.T) {
+		s.SetTime(time.Unix(0, 100_000_000))
+		s.Set("pastpx", "bar")
+		mustDo(t, c, "GETEX", "pastpx", "PXAT", "99", proto.String("bar"))
+		must0(t, c, "EXISTS", "pastpx")
+	})
+
 	t.Run("PERSIST", func(t *testing.T) {
 		// Missing key
 		mustNil(t, c, "GETEX", "foo", "PERSIST")
