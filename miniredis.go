@@ -834,28 +834,71 @@ func (m *Miniredis) copy(
 		return ErrKeyNotFound
 	}
 
-	switch srcDB.t(src) {
+	// Snapshot the source before removing the destination, which may be
+	// the same key. Removing it also drops its old value, TTL and hash
+	// field TTLs, none of which may survive the copy.
+	srcType := srcDB.t(src)
+	ttl, hasTTL := srcDB.ttl[src]
+	var hashTTLs map[string]time.Duration
+	if fieldTTLs, ok := srcDB.hashTTLs[src]; ok {
+		hashTTLs = make(map[string]time.Duration, len(fieldTTLs))
+		for field, fieldTTL := range fieldTTLs {
+			hashTTLs[field] = fieldTTL
+		}
+	}
+
+	var (
+		stringValue    string
+		hashValue      hashKey
+		listValue      listKey
+		setValue       setKey
+		sortedSetValue sortedSet
+		streamValue    *streamKey
+		hllValue       *hll
+	)
+	switch srcType {
 	case keyTypeString:
-		destDB.stringKeys[dst] = srcDB.stringKeys[src]
+		stringValue = srcDB.stringKeys[src]
 	case keyTypeHash:
-		destDB.hashKeys[dst] = copyHashKey(srcDB.hashKeys[src])
+		hashValue = copyHashKey(srcDB.hashKeys[src])
 	case keyTypeList:
-		destDB.listKeys[dst] = copyListKey(srcDB.listKeys[src])
+		listValue = copyListKey(srcDB.listKeys[src])
 	case keyTypeSet:
-		destDB.setKeys[dst] = copySetKey(srcDB.setKeys[src])
+		setValue = copySetKey(srcDB.setKeys[src])
 	case keyTypeSortedSet:
-		destDB.sortedsetKeys[dst] = copySortedSet(srcDB.sortedsetKeys[src])
+		sortedSetValue = copySortedSet(srcDB.sortedsetKeys[src])
 	case keyTypeStream:
-		destDB.streamKeys[dst] = srcDB.streamKeys[src].copy()
+		streamValue = srcDB.streamKeys[src].copy()
 	case keyTypeHll:
-		destDB.hllKeys[dst] = srcDB.hllKeys[src].copy()
+		hllValue = srcDB.hllKeys[src].copy()
 	default:
 		panic("missing case")
 	}
-	destDB.keys[dst] = srcDB.keys[src]
+
+	destDB.del(dst, true)
+	switch srcType {
+	case keyTypeString:
+		destDB.stringKeys[dst] = stringValue
+	case keyTypeHash:
+		destDB.hashKeys[dst] = hashValue
+		if hashTTLs != nil {
+			destDB.hashTTLs[dst] = hashTTLs
+		}
+	case keyTypeList:
+		destDB.listKeys[dst] = listValue
+	case keyTypeSet:
+		destDB.setKeys[dst] = setValue
+	case keyTypeSortedSet:
+		destDB.sortedsetKeys[dst] = sortedSetValue
+	case keyTypeStream:
+		destDB.streamKeys[dst] = streamValue
+	case keyTypeHll:
+		destDB.hllKeys[dst] = hllValue
+	}
+	destDB.keys[dst] = srcType
 	destDB.incr(dst)
-	if v, ok := srcDB.ttl[src]; ok {
-		destDB.ttl[dst] = v
+	if hasTTL {
+		destDB.ttl[dst] = ttl
 	}
 	return nil
 }
