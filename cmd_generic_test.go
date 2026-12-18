@@ -1055,6 +1055,50 @@ func TestCopy(t *testing.T) {
 		equals(t, "string", s.Type("rkey2"))
 	})
 
+	t.Run("hash field ttl", func(t *testing.T) {
+		must1(t, c, "HSET", "hsrc", "field", "value")
+		mustDo(t, c, "HEXPIRE", "hsrc", "100", "FIELDS", "1", "field",
+			proto.Array(proto.Int(1)),
+		)
+		must1(t, c, "COPY", "hsrc", "hdst")
+		mustDo(t, c, "HTTL", "hdst", "FIELDS", "1", "field",
+			proto.Array(proto.Int(100)),
+		)
+		// The copied field TTL is independent of the source.
+		mustDo(t, c, "HPERSIST", "hsrc", "FIELDS", "1", "field",
+			proto.Array(proto.Int(1)),
+		)
+		mustDo(t, c, "HTTL", "hdst", "FIELDS", "1", "field",
+			proto.Array(proto.Int(100)),
+		)
+	})
+
+	t.Run("replace drops destination ttl", func(t *testing.T) {
+		s.Set("plain", "value")
+		mustOK(t, c, "SET", "expiring", "old", "EX", "100")
+		must1(t, c, "COPY", "plain", "expiring", "REPLACE")
+		mustDo(t, c, "TTL", "expiring", proto.Int(-1))
+	})
+
+	t.Run("replace drops destination hash", func(t *testing.T) {
+		must1(t, c, "HSET", "oldhash", "field", "old")
+		mustDo(t, c, "HEXPIRE", "oldhash", "100", "FIELDS", "1", "field",
+			proto.Array(proto.Int(1)),
+		)
+		must1(t, c, "HSET", "newhash", "field", "new")
+		must1(t, c, "COPY", "newhash", "oldhash", "REPLACE")
+		mustDo(t, c, "HTTL", "oldhash", "FIELDS", "1", "field",
+			proto.Array(proto.Int(-1)),
+		)
+
+		// Copying a string over a hash must not leave the hash behind.
+		s.Set("astring", "value")
+		must1(t, c, "COPY", "astring", "oldhash", "REPLACE")
+		must1(t, c, "DEL", "oldhash")
+		must1(t, c, "HSET", "oldhash", "other", "new")
+		mustDo(t, c, "HGETALL", "oldhash", proto.Strings("other", "new"))
+	})
+
 	t.Run("direct", func(t *testing.T) {
 		s.Set("d1", "value")
 		ok(t, s.Copy(0, "d1", 0, "d2"))
