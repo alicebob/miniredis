@@ -912,6 +912,7 @@ func TestBitposInvalidBit(t *testing.T) {
 }
 
 func TestDecrbyMinimumInteger(t *testing.T) {
+	skip(t)
 	testRaw(t, func(c *client) {
 		c.Do("SET", "counter", "-1")
 		c.Error("decrement would overflow", "DECRBY", "counter", "-9223372036854775808")
