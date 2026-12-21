@@ -671,7 +671,7 @@ func (m *Miniredis) cmdSscan(c *server.Peer, cmd string, args []string) {
 		}
 		members := db.setMembers(opts.key)
 		if opts.withMatch {
-			members, _ = matchKeys(members, opts.match)
+			members = matchKeys(members, opts.match)
 		}
 		low := opts.cursor
 		high := low + opts.count

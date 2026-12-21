@@ -1168,3 +1168,21 @@ func TestTTLRoundsMilliseconds(t *testing.T) {
 		})
 	}
 }
+
+// No pattern should crash the server.
+func TestKeysPatterns(t *testing.T) {
+	_, c := runWithClient(t)
+
+	mustOK(t, c, "MSET", "b", "1", "a\xff", "2")
+	must1(t, c, "SADD", "s", "b")
+	must1(t, c, "HSET", "h", "b", "1")
+	must1(t, c, "ZADD", "z", "1", "b")
+
+	mustDo(t, c, "KEYS", "[c-a]", proto.Strings("b"))
+	mustDo(t, c, "KEYS", "a\xff", proto.Strings("a\xff"))
+	mustDo(t, c, "KEYS", `[\8]`, proto.Strings())
+	mustDo(t, c, "SCAN", "0", "MATCH", "[c-a]", proto.Array(proto.String("0"), proto.Strings("b")))
+	mustDo(t, c, "SSCAN", "s", "0", "MATCH", "[c-a]", proto.Array(proto.String("0"), proto.Strings("b")))
+	mustDo(t, c, "HSCAN", "h", "0", "MATCH", "[c-a]", proto.Array(proto.String("0"), proto.Strings("b", "1")))
+	mustDo(t, c, "ZSCAN", "z", "0", "MATCH", "[c-a]", proto.Array(proto.String("0"), proto.Strings("b", "1")))
+}

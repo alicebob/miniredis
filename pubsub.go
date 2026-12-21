@@ -1,7 +1,6 @@
 package miniredis
 
 import (
-	"regexp"
 	"sort"
 	"sync"
 
@@ -25,7 +24,7 @@ type Subscriber struct {
 	publish  chan PubsubMessage
 	ppublish chan PubsubPmessage
 	channels map[string]struct{}
-	patterns map[string]*regexp.Regexp
+	patterns map[string]struct{}
 	mu       sync.Mutex
 }
 
@@ -36,7 +35,7 @@ func newSubscriber() *Subscriber {
 		publish:  make(chan PubsubMessage),
 		ppublish: make(chan PubsubPmessage),
 		channels: map[string]struct{}{},
-		patterns: map[string]*regexp.Regexp{},
+		patterns: map[string]struct{}{},
 	}
 }
 
@@ -83,7 +82,7 @@ func (s *Subscriber) Psubscribe(pat string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.patterns[pat] = patternRE(pat)
+	s.patterns[pat] = struct{}{}
 	return s.count()
 }
 
@@ -141,9 +140,9 @@ subs:
 	}
 
 pats:
-	for orig, pat := range s.patterns {
-		if pat != nil && pat.MatchString(c) {
-			s.ppublish <- PubsubPmessage{orig, c, msg}
+	for pat := range s.patterns {
+		if matchGlob(pat, c) {
+			s.ppublish <- PubsubPmessage{pat, c, msg}
 			found++
 			break pats
 		}
@@ -174,14 +173,9 @@ func activeChannels(subs []*Subscriber, pat string) []string {
 		}
 	}
 
-	var cpat *regexp.Regexp
-	if pat != "" {
-		cpat = patternRE(pat)
-	}
-
 	var cs []string
 	for k := range channels {
-		if cpat != nil && !cpat.MatchString(k) {
+		if pat != "" && !matchGlob(pat, k) {
 			continue
 		}
 		cs = append(cs, k)

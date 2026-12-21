@@ -427,7 +427,7 @@ func (m *Miniredis) cmdKeys(c *server.Peer, cmd string, args []string) {
 	withTx(m, c, func(c *server.Peer, ctx *connCtx) {
 		db := m.db(ctx.selectedDB)
 
-		keys, _ := matchKeys(db.allKeys(), key)
+		keys := matchKeys(db.allKeys(), key)
 		c.WriteLen(len(keys))
 		for _, s := range keys {
 			c.WriteBulk(s)
@@ -678,7 +678,7 @@ func (m *Miniredis) cmdScan(c *server.Peer, cmd string, args []string) {
 		sort.Strings(keys) // To make things deterministic.
 
 		if opts.withMatch {
-			keys, _ = matchKeys(keys, opts.match)
+			keys = matchKeys(keys, opts.match)
 		}
 
 		// we only ever return all at once, so no non-zero cursor can every be valid
