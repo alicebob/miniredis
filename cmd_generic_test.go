@@ -1055,6 +1055,39 @@ func TestCopy(t *testing.T) {
 		equals(t, "string", s.Type("rkey2"))
 	})
 
+	t.Run("replace drops the old value", func(t *testing.T) {
+		s.Set("plain", "value")
+		must1(t, c, "HSET", "old", "f", "1")
+		must1(t, c, "EXPIRE", "old", "100")
+		must1(t, c, "COPY", "plain", "old", "REPLACE")
+		mustDo(t, c, "TTL", "old", proto.Int(-1))
+		must1(t, c, "DEL", "old")
+		must1(t, c, "HSET", "old", "g", "2")
+		mustDo(t, c, "HGETALL", "old", proto.Strings("g", "2"))
+	})
+
+	t.Run("hash field TTLs", func(t *testing.T) {
+		must1(t, c, "HSET", "ttl1", "f", "1")
+		mustDo(t, c, "HEXPIRE", "ttl1", "100", "FIELDS", "1", "f", proto.Ints(1))
+		must1(t, c, "COPY", "ttl1", "ttl2")
+		mustDo(t, c, "HTTL", "ttl2", "FIELDS", "1", "f", proto.Ints(100))
+		// they are independent
+		mustDo(t, c, "HEXPIRE", "ttl2", "50", "FIELDS", "1", "f", proto.Ints(1))
+		mustDo(t, c, "HTTL", "ttl1", "FIELDS", "1", "f", proto.Ints(100))
+		// a source without field TTLs clears them
+		must1(t, c, "HSET", "ttl3", "f", "1")
+		must1(t, c, "COPY", "ttl3", "ttl2", "REPLACE")
+		mustDo(t, c, "HTTL", "ttl2", "FIELDS", "1", "f", proto.Ints(-1))
+	})
+
+	t.Run("direct onto itself", func(t *testing.T) {
+		s.Set("self", "value")
+		s.SetTTL("self", 10*time.Second)
+		ok(t, s.Copy(0, "self", 0, "self"))
+		s.CheckGet(t, "self", "value")
+		equals(t, 10*time.Second, s.TTL("self"))
+	})
+
 	t.Run("direct", func(t *testing.T) {
 		s.Set("d1", "value")
 		ok(t, s.Copy(0, "d1", 0, "d2"))

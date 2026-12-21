@@ -834,11 +834,19 @@ func (m *Miniredis) copy(
 		return ErrKeyNotFound
 	}
 
+	// drop the old value first, including its TTLs
+	if srcDB != destDB || src != dst {
+		destDB.del(dst, true)
+	}
+
 	switch srcDB.t(src) {
 	case keyTypeString:
 		destDB.stringKeys[dst] = srcDB.stringKeys[src]
 	case keyTypeHash:
 		destDB.hashKeys[dst] = copyHashKey(srcDB.hashKeys[src])
+		if fieldTTLs, ok := srcDB.hashTTLs[src]; ok {
+			destDB.hashTTLs[dst] = copyHashTTLs(fieldTTLs)
+		}
 	case keyTypeList:
 		destDB.listKeys[dst] = copyListKey(srcDB.listKeys[src])
 	case keyTypeSet:
@@ -862,6 +870,14 @@ func (m *Miniredis) copy(
 
 func copyHashKey(orig hashKey) hashKey {
 	cpy := hashKey{}
+	for k, v := range orig {
+		cpy[k] = v
+	}
+	return cpy
+}
+
+func copyHashTTLs(orig map[string]time.Duration) map[string]time.Duration {
+	cpy := make(map[string]time.Duration, len(orig))
 	for k, v := range orig {
 		cpy[k] = v
 	}

@@ -356,6 +356,27 @@ func TestCopy(t *testing.T) {
 			c.Do("GET", "replaceme")
 		})
 
+		t.Run("replace drops the old value", func(t *testing.T) {
+			c.Do("SET", "plain", "1")
+			c.Do("HSET", "old", "f", "1")
+			c.Do("EXPIRE", "old", "100")
+			c.Do("COPY", "plain", "old", "REPLACE")
+			c.Do("TTL", "old")
+			c.Do("DEL", "old")
+			c.Do("HSET", "old", "g", "2")
+			c.Do("HGETALL", "old")
+		})
+
+		t.Run("hash field TTLs", func(t *testing.T) {
+			c.Do("HSET", "ttl1", "f", "1")
+			c.Do("HEXPIRE", "ttl1", "100", "FIELDS", "1", "f")
+			c.Do("COPY", "ttl1", "ttl2")
+			c.Do("HTTL", "ttl2", "FIELDS", "1", "f")
+			c.Do("HSET", "ttl3", "f", "1")
+			c.Do("COPY", "ttl3", "ttl2", "REPLACE")
+			c.Do("HTTL", "ttl2", "FIELDS", "1", "f")
+		})
+
 		t.Run("different DB", func(t *testing.T) {
 			c.Do("SELECT", "2")
 			c.Do("SET", "fromme", "1")
