@@ -53,6 +53,8 @@ Implemented commands:
    - RENAMENX
    - RESTORE -- partly, only handles string keys
    - SCAN
+   - SORT
+   - SORT_RO
    - TOUCH
    - TTL
    - TYPE

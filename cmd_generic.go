@@ -54,7 +54,8 @@ func commandsGeneric(m *Miniredis) {
 	m.srv.Register("TTL", m.cmdTTL, server.ReadOnlyOption())
 	m.srv.Register("TYPE", m.cmdType, server.ReadOnlyOption())
 	m.srv.Register("SCAN", m.cmdScan, server.ReadOnlyOption())
-	// SORT
+	m.srv.Register("SORT", m.makeCmdSort(false))
+	m.srv.Register("SORT_RO", m.makeCmdSort(true), server.ReadOnlyOption())
 	m.srv.Register("UNLINK", m.cmdDel)
 	m.srv.Register("WAIT", m.cmdWait)
 }
@@ -772,6 +773,66 @@ func (m *Miniredis) cmdCopy(c *server.Peer, cmd string, args []string) {
 		m.copy(m.db(fromDB), opts.from, m.db(toDB), opts.to)
 		c.WriteInt(1)
 	})
+}
+
+// SORT and SORT_RO
+func (m *Miniredis) makeCmdSort(readOnly bool) server.Cmd {
+	return func(c *server.Peer, cmd string, args []string) {
+		if !m.isValidCMD(c, cmd, args, atLeast(1)) {
+			return
+		}
+
+		withTx(m, c, func(c *server.Peer, ctx *connCtx) {
+			opts, err := sortParse(args, readOnly)
+			if err != nil {
+				c.WriteError(err.Error())
+				return
+			}
+
+			db := m.db(ctx.selectedDB)
+
+			elems, err := db.sorted(opts, ctx.nested)
+			if err != nil {
+				c.WriteError(err.Error())
+				return
+			}
+
+			if opts.withDest {
+				res := elems
+				if len(opts.get) > 0 {
+					res = make([]string, 0, len(elems)*len(opts.get))
+					for _, e := range elems {
+						for _, pat := range opts.get {
+							// Missing values are stored as an empty string.
+							v, _ := db.sortLookup(pat, e)
+							res = append(res, v)
+						}
+					}
+				}
+				db.del(opts.store, true)
+				if len(res) > 0 {
+					db.listPush(opts.store, res...)
+				}
+				c.WriteInt(len(res))
+				return
+			}
+
+			if len(opts.get) == 0 {
+				c.WriteStrings(elems)
+				return
+			}
+			c.WriteLen(len(elems) * len(opts.get))
+			for _, e := range elems {
+				for _, pat := range opts.get {
+					if v, ok := db.sortLookup(pat, e); ok {
+						c.WriteBulk(v)
+					} else {
+						c.WriteNull()
+					}
+				}
+			}
+		})
+	}
 }
 
 // WAIT

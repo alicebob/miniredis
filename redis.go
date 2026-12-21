@@ -73,6 +73,7 @@ const (
 	msgNumFieldsParameter   = "ERR The `numfields` parameter must match the number of arguments"
 	msgNumFieldsInvalid     = "ERR Parameter `numFields` should be greater than 0"
 	msgNumFieldsPositive    = "ERR Number of fields must be a positive integer"
+	msgSortNotDouble        = "ERR One or more scores can't be converted into double"
 	msgMandatoryArgument    = "ERR Mandatory argument %s is missing or not at the right position"
 )
 

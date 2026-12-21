@@ -571,3 +571,151 @@ func TestTTLRoundsMilliseconds(t *testing.T) {
 		c.Do("TTL", "rounded")
 	})
 }
+
+func TestSort(t *testing.T) {
+	skip(t)
+	testRaw(t, func(c *client) {
+		c.Do("RPUSH", "l", "10", "9", "-1", "2.5")
+		c.Do("SADD", "s", "3", "1", "2", "10")
+		c.Do("ZADD", "z", "1", "30", "2", "20", "3", "10")
+		c.Do("SORT", "l")
+		c.Do("SORT", "l", "DESC")
+		c.Do("SORT", "l", "DESC", "ASC")
+		c.Do("SORT", "l", "ALPHA")
+		c.Do("SORT", "l", "alpha", "desc")
+		c.Do("SORT", "s")
+		c.Do("SORT", "s", "ALPHA", "DESC")
+		c.Do("SORT", "z")
+		c.Do("SORT", "nosuch")
+
+		c.Do("SORT", "l", "LIMIT", "1", "2")
+		c.Do("SORT", "l", "LIMIT", "1", "2", "LIMIT", "0", "1")
+		c.Do("SORT", "l", "LIMIT", "-5", "2")
+		c.Do("SORT", "l", "LIMIT", "2", "-1")
+		c.Do("SORT", "l", "LIMIT", "2", "-12")
+		c.Do("SORT", "l", "LIMIT", "2", "100")
+		c.Do("SORT", "l", "LIMIT", "2", "0")
+		c.Do("SORT", "l", "LIMIT", "4", "1")
+		c.Do("SORT", "l", "LIMIT", "9223372036854775807", "9223372036854775807")
+
+		for i, f := range []string{"inf", "-INF", "Infinity", "1e3", "1e400", "-1e400", "1e-400", ".5", "5.", "-0", "+1", "+inf", ""} {
+			key := "float" + strconv.Itoa(i)
+			c.Do("RPUSH", key, "1", f, "-1")
+			c.Do("SORT", key)
+		}
+		c.Do("RPUSH", "ties", "1.0", "1", "01")
+		c.Do("SORT", "ties")
+		c.Do("SORT", "ties", "DESC")
+		for i, f := range []string{"nan", "1 ", " 1", "+-1", "0x10", "0x1p4", "1_0", "1e", "two"} {
+			key := "notfloat" + strconv.Itoa(i)
+			c.Do("RPUSH", key, "1", f)
+			c.Error("converted into double", "SORT", key)
+		}
+
+		// failure cases
+		c.Do("SET", "str", "value")
+		c.Error("wrong number", "SORT")
+		c.Error("wrong kind", "SORT", "str")
+		c.Error("syntax error", "SORT", "str", "foo")
+		c.Error("not an integer", "SORT", "str", "LIMIT", "1", "foo")
+		c.Error("syntax error", "SORT", "l", "foo")
+		c.Error("syntax error", "SORT", "l", "BY")
+		c.Error("syntax error", "SORT", "l", "GET")
+		c.Error("syntax error", "SORT", "l", "STORE")
+		c.Error("syntax error", "SORT", "l", "LIMIT", "1")
+		c.Error("not an integer", "SORT", "l", "LIMIT", "1", "foo")
+		c.Error("not an integer", "SORT", "l", "LIMIT", "foo", "1")
+		c.Error("not an integer", "SORT", "l", "LIMIT", "foo", "1", "foo")
+	})
+
+	t.Run("BY and GET", func(t *testing.T) {
+		testRaw(t, func(c *client) {
+			c.Do("RPUSH", "ids", "1", "2", "3")
+			c.Do("MSET", "weight_1", "30", "weight_2", "10", "weight_3", "20", "name_1", "a", "name_3", "c", "obj_1->", "x")
+			c.Do("HSET", "obj_1", "w", "3", "name", "one")
+			c.Do("HSET", "obj_2", "w", "2", "name", "two")
+			c.Do("HSET", "obj_3", "w", "1")
+			c.Do("SORT", "ids", "BY", "weight_*")
+			c.Do("SORT", "ids", "BY", "weight_*", "DESC")
+			c.Do("SORT", "ids", "BY", "weight_*", "LIMIT", "1", "1")
+			c.Do("SORT", "ids", "BY", "obj_*->w")
+			c.Do("SORT", "ids", "BY", "nosuch_*", "DESC")
+			c.Do("SORT", "ids", "BY", "name_*", "ALPHA")
+			c.Do("SORT", "ids", "BY", "name_*", "ALPHA", "DESC")
+			c.Error("converted into double", "SORT", "ids", "BY", "name_*")
+			c.Do("SORT", "ids", "GET", "name_*")
+			c.Do("SORT", "ids", "BY", "weight_*", "GET", "#", "GET", "obj_*->name")
+			c.Do("SORT", "ids", "GET", "name_1", "GET", "obj_*", "GET", "name_*->w", "GET", "obj_*->")
+		})
+	})
+
+	t.Run("nosort", func(t *testing.T) {
+		testRaw(t, func(c *client) {
+			c.Do("RPUSH", "l", "b", "c", "a")
+			c.Do("SORT", "l", "BY", "nosort")
+			c.Do("SORT", "l", "BY", "nosort", "DESC")
+			c.Do("SORT", "l", "BY", "nosort", "LIMIT", "1", "5")
+			c.Do("SORT", "l", "BY", "nosort", "LIMIT", "3", "5")
+			c.Do("SORT", "l", "BY", "nosort", "DESC", "LIMIT", "0", "2")
+			c.Do("ZADD", "z", "1", "z", "2", "y", "3", "x")
+			c.Do("SORT", "z", "BY", "nosort")
+			c.Do("SORT", "z", "BY", "nosort", "DESC")
+			c.Do("SORT", "z", "BY", "nosort", "DESC", "LIMIT", "0", "2")
+			c.Do("SADD", "s", "10", "9", "a")
+			c.DoSorted("SORT", "s", "BY", "nosort")
+			c.Do("SORT", "s", "BY", "nosort", "DESC", "STORE", "res")
+			c.Do("LRANGE", "res", "0", "-1")
+			c.Do("EVAL", `return redis.call("SORT", KEYS[1], "BY", "nosort", "DESC")`, "1", "s")
+			c.Do("EVAL", `return redis.call("SORT", KEYS[1], "BY", "nosort")`, "1", "s")
+		})
+	})
+
+	t.Run("STORE", func(t *testing.T) {
+		testRaw(t, func(c *client) {
+			c.Do("RPUSH", "l", "3", "1", "2")
+			c.Do("MSET", "name_1", "a", "name_3", "c", "res", "old")
+			c.Do("EXPIRE", "res", "100")
+			c.Do("SORT", "l", "STORE", "res")
+			c.Do("LRANGE", "res", "0", "-1")
+			c.Do("TTL", "res")
+			c.Do("SORT", "l", "GET", "#", "GET", "name_*", "STORE", "res")
+			c.Do("LRANGE", "res", "0", "-1")
+			c.Error("converted into double", "SORT", "res", "STORE", "res")
+			c.Do("LLEN", "res")
+			c.Do("SORT", "l", "LIMIT", "10", "1", "STORE", "res")
+			c.Do("EXISTS", "res")
+			c.Do("SORT", "l", "STORE", "l")
+			c.Do("LRANGE", "l", "0", "-1")
+		})
+	})
+
+	t.Run("SORT_RO", func(t *testing.T) {
+		testRaw(t, func(c *client) {
+			c.Do("RPUSH", "l", "3", "1", "2")
+			c.Do("SORT_RO", "l", "DESC")
+			c.Error("syntax error", "SORT_RO", "l", "STORE", "res")
+			c.Error("wrong number", "SORT_RO")
+			c.Do("EVAL_RO", `return redis.call("SORT_RO", KEYS[1])`, "1", "l")
+		})
+	})
+
+	t.Run("tx", func(t *testing.T) {
+		testRaw(t, func(c *client) {
+			c.Do("RPUSH", "l", "3", "1", "2")
+			c.Do("MULTI")
+			c.Do("SORT", "l")
+			c.Do("SORT", "l", "foo")
+			c.Do("SORT", "l", "STORE", "res")
+			c.Do("EXEC")
+			c.Do("LRANGE", "res", "0", "-1")
+		})
+	})
+
+	t.Run("RESP3", func(t *testing.T) {
+		testRESP3(t, func(c *client) {
+			c.Do("RPUSH", "l", "3", "1", "2")
+			c.Do("SET", "name_1", "a")
+			c.Do("SORT", "l", "GET", "name_*")
+		})
+	})
+}
