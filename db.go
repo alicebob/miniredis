@@ -836,9 +836,9 @@ func (db *RedisDB) hllAdd(k string, elems ...string) int {
 	return hllAltered
 }
 
-// hllCount estimates the amount of members added to hll by hllAdd. If called with several arguments, hllCount returns a sum of estimations
+// hllCount estimates the amount of members added to hll by hllAdd. If called with several arguments, hllCount returns the estimation of their union
 func (db *RedisDB) hllCount(keys []string) (int, error) {
-	countOverall := 0
+	union := newHll()
 	for _, key := range keys {
 		if db.exists(key) && db.t(key) != keyTypeHll {
 			return 0, ErrNotValidHllValue
@@ -846,10 +846,10 @@ func (db *RedisDB) hllCount(keys []string) (int, error) {
 		if !db.exists(key) {
 			continue
 		}
-		countOverall += db.hllKeys[key].Count()
+		union.Merge(db.hllKeys[key])
 	}
 
-	return countOverall, nil
+	return union.Count(), nil
 }
 
 // hllMerge merges all the hlls provided as keys to the first key. Creates a new hll in the first key if it contains nothing
