@@ -362,6 +362,14 @@ func TestSpop(t *testing.T) {
 			proto.Error(msgOutOfRange),
 		)
 	})
+
+	t.Run("RESP3", func(t *testing.T) {
+		useRESP3(t, c)
+		s.SetAdd("q", "aap")
+		mustDo(t, c, "SPOP", "q", "0", proto.StringSet())
+		mustDo(t, c, "SPOP", "q", "1", proto.StringSet("aap"))
+		mustDo(t, c, "SPOP", "q", "1", proto.StringSet())
+	})
 }
 
 // Test SRANDMEMBER
@@ -602,6 +610,12 @@ func TestSinter(t *testing.T) {
 			proto.Error(msgWrongType),
 		)
 	})
+
+	t.Run("RESP3", func(t *testing.T) {
+		useRESP3(t, c)
+		mustDo(t, c, "SINTER", "s1", "s2", "s3", proto.StringSet("mies"))
+		mustDo(t, c, "SINTER", "s9", proto.StringSet())
+	})
 }
 
 // Test SINTERSTORE
@@ -823,6 +837,13 @@ func TestSunion(t *testing.T) {
 			"SUNION", "chk", "str",
 			proto.Error(msgWrongType),
 		)
+	})
+
+	t.Run("RESP3", func(t *testing.T) {
+		useRESP3(t, c)
+		s.SetAdd("q", "aap")
+		mustDo(t, c, "SUNION", "q", proto.StringSet("aap"))
+		mustDo(t, c, "SUNION", "s9", proto.StringSet())
 	})
 }
 

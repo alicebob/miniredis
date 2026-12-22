@@ -144,7 +144,7 @@ func (m *Miniredis) cmdSinter(c *server.Peer, cmd string, args []string) {
 			return
 		}
 
-		c.WriteLen(len(set))
+		c.WriteSetLen(len(set))
 		for k := range set {
 			c.WriteBulk(k)
 		}
@@ -419,7 +419,7 @@ func (m *Miniredis) cmdSpop(c *server.Peer, cmd string, args []string) {
 				c.WriteNull()
 				return
 			}
-			c.WriteLen(0)
+			c.WriteSetLen(0)
 			return
 		}
 
@@ -449,8 +449,8 @@ func (m *Miniredis) cmdSpop(c *server.Peer, cmd string, args []string) {
 			c.WriteBulk(deleted[0])
 			return
 		}
-		// with `count` return a list
-		c.WriteLen(len(deleted))
+		// with `count` return a set
+		c.WriteSetLen(len(deleted))
 		for _, v := range deleted {
 			c.WriteBulk(v)
 		}
@@ -570,7 +570,7 @@ func (m *Miniredis) cmdSunion(c *server.Peer, cmd string, args []string) {
 			return
 		}
 
-		c.WriteLen(len(set))
+		c.WriteSetLen(len(set))
 		for k := range set {
 			c.WriteBulk(k)
 		}

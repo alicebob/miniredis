@@ -176,6 +176,16 @@ func TestSetSpop(t *testing.T) {
 			c.Error("out of range", "SPOP", "foo", "one")
 			c.Error("out of range", "SPOP", "foo", "-4")
 		})
+
+		testRESP3(t, func(c *client) {
+			c.Do("SADD", "s", "aap")
+			c.Do("SPOP", "s", "0")
+			c.Do("SPOP", "s", "1")
+			c.Do("SPOP", "nosuch", "1")
+			c.Do("SADD", "s", "aap")
+			c.Do("SPOP", "s")
+			c.Do("SPOP", "nosuch")
+		})
 	})
 }
 
@@ -285,6 +295,14 @@ func TestSetSinter(t *testing.T) {
 		c.Error("wrong kind", "SINTERSTORE", "res", "str", "s1")
 		c.Error("wrong kind", "SINTERSTORE", "res", "s1", "str")
 	})
+
+	testRESP3(t, func(c *client) {
+		c.Do("SADD", "s1", "aap", "noot")
+		c.Do("SADD", "s2", "noot", "mies")
+		c.Do("SINTER", "s1", "s2")
+		c.Do("SINTER", "s1", "nosuch")
+		c.Do("SINTER", "nosuch")
+	})
 }
 
 func TestSetSintercard(t *testing.T) {
@@ -356,6 +374,13 @@ func TestSetSunion(t *testing.T) {
 		c.Error("wrong kind", "SUNION", "str", "s1")
 		c.Error("wrong kind", "SUNIONSTORE", "res", "str", "s1")
 		c.Error("wrong kind", "SUNIONSTORE", "res", "s1", "str")
+	})
+
+	testRESP3(t, func(c *client) {
+		c.Do("SADD", "s1", "aap")
+		c.Do("SUNION", "s1")
+		c.Do("SUNION", "s1", "nosuch")
+		c.Do("SUNION", "nosuch")
 	})
 }
 
