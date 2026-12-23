@@ -275,6 +275,13 @@ func TestLua(t *testing.T) {
 	})
 }
 
+func TestLuaErrorPercent(t *testing.T) {
+	skip(t)
+	testRaw(t, func(c *client) {
+		c.Error("stock is 5% low", "EVAL", `error("stock is 5% low")`, "0")
+	})
+}
+
 func TestLuaCall(t *testing.T) {
 	skip(t)
 	testRaw(t, func(c *client) {
