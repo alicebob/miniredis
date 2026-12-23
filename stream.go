@@ -252,11 +252,21 @@ func (s *streamKey) add(entryID string, values []string, now time.Time) (string,
 	case entryID == "" || entryID == "*":
 		entryID = s.generateID(uint64(now.UnixMilli()))
 	default:
-		// "<timestamp>-*"
+		// "<timestamp>-*": like Redis, the next sequence number when the
+		// timestamp is the one of the last ID, "<timestamp>-0" when it's
+		// newer, and an error when it's older.
 		parts := strings.Split(entryID, "-")
 		if len(parts) == 2 && parts[1] == "*" {
 			if ts, err := strconv.ParseUint(parts[0], 10, 64); err == nil {
-				entryID = s.generateID(uint64(ts))
+				last, _ := parseStreamID(s.lastIDUnlocked())
+				switch {
+				case ts < last[0]:
+					return "", errors.New(msgStreamIDTooSmall)
+				case ts == last[0]:
+					entryID = fmt.Sprintf("%d-%d", ts, last[1]+1)
+				default:
+					entryID = fmt.Sprintf("%d-0", ts)
+				}
 			}
 		}
 	}
