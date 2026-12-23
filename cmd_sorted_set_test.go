@@ -1712,6 +1712,47 @@ func TestZunionstore(t *testing.T) {
 		equals(t, false, s.Exists("dest"))
 	})
 
+	t.Run("destination is also a source", func(t *testing.T) {
+		s.ZAdd("ttl", 1.0, "field1")
+		s.SetTTL("ttl", time.Minute)
+		mustDo(t, c,
+			"ZUNIONSTORE", "ttl", "2", "ttl", "h1",
+			proto.Int(2),
+		)
+		equals(t, time.Duration(0), s.TTL("ttl"))
+
+		// a normal set gets replaced by a sorted set
+		s.SAdd("src", "field1")
+		mustDo(t, c,
+			"ZUNIONSTORE", "src", "1", "src",
+			proto.Int(1),
+		)
+		ss, err := s.SortedSet("src")
+		ok(t, err)
+		equals(t, map[string]float64{"field1": 1}, ss)
+
+		// nothing of the old set is left
+		s.Del("src")
+		s.SAdd("src", "field2")
+		members, err := s.Members("src")
+		ok(t, err)
+		equals(t, []string{"field2"}, members)
+	})
+
+	t.Run("error keeps destination", func(t *testing.T) {
+		s.ZAdd("keep", 1.0, "field1")
+		s.SetTTL("keep", time.Minute)
+		s.Set("wrong", "value")
+		mustDo(t, c,
+			"ZUNIONSTORE", "keep", "2", "h1", "wrong",
+			proto.Error(msgWrongType),
+		)
+		ss, err := s.SortedSet("keep")
+		ok(t, err)
+		equals(t, map[string]float64{"field1": 1}, ss)
+		equals(t, time.Minute, s.TTL("keep"))
+	})
+
 	t.Run("WEIGHTS", func(t *testing.T) {
 		mustDo(t, c,
 			"ZUNIONSTORE", "weighted", "2", "h1", "h2", "WeIgHtS", "4.5", "12",
