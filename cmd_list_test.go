@@ -2029,3 +2029,15 @@ func TestBlmove(t *testing.T) {
 		)
 	})
 }
+
+// A huge COUNT doesn't allocate anything near that size.
+func TestLposHugeCount(t *testing.T) {
+	s, c := runWithClient(t)
+
+	s.Push("l", "a", "b", "a")
+	for _, count := range []string{"4294967296", "9223372036854775807"} {
+		mustDo(t, c, "LPOS", "l", "a", "COUNT", count, proto.Ints(0, 2))
+		mustDo(t, c, "LPOS", "l", "a", "COUNT", count, "RANK", "-1", proto.Ints(2, 0))
+		mustDo(t, c, "LPOS", "l", "nosuch", "COUNT", count, proto.Ints())
+	}
+}
