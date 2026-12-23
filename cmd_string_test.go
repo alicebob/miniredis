@@ -1871,6 +1871,29 @@ func TestGetexWrongTypePreservesTTL(t *testing.T) {
 	}
 }
 
+func TestStringExpireInThePast(t *testing.T) {
+	for _, option := range [][]string{{"EXAT", "99"}, {"EXAT", "100"}, {"PXAT", "99999"}, {"PXAT", "100000"}} {
+		t.Run(strings.Join(option, "_"), func(t *testing.T) {
+			s, c := runWithClient(t)
+			s.SetTime(time.Unix(100, 0))
+
+			// GETEX returns the value, and deletes the key
+			s.Set("key", "value")
+			mustDo(t, c, append(append([]string{"GETEX", "key"}, option...), proto.String("value"))...)
+			equals(t, false, s.Exists("key"))
+
+			// SET deletes the key
+			s.Set("key", "value")
+			mustOK(t, c, append([]string{"SET", "key", "new"}, option...)...)
+			equals(t, false, s.Exists("key"))
+
+			// nothing is left for the next key with that name
+			must1(t, c, "SETNX", "key", "value")
+			equals(t, time.Duration(0), s.TTL("key"))
+		})
+	}
+}
+
 func TestSetConflictingOptions(t *testing.T) {
 	for _, options := range [][]string{{"NX", "XX"}, {"XX", "NX"}, {"KEEPTTL", "EX", "10"}, {"EX", "10", "KEEPTTL"}, {"PX", "10000", "KEEPTTL"}, {"KEEPTTL", "EXAT", "2345678901"}, {"PXAT", "2345678901000", "KEEPTTL"}} {
 		t.Run(strings.Join(options, "_"), func(t *testing.T) {

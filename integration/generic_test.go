@@ -346,6 +346,25 @@ func TestPersist(t *testing.T) {
 	})
 }
 
+func TestRestoreTTL(t *testing.T) {
+	skip(t)
+	// the DUMP format is not the same, so copy a value inside a script
+	const restore = `return redis.call("RESTORE", KEYS[2], ARGV[1], redis.call("DUMP", KEYS[1]), unpack(ARGV, 2))`
+	testRaw(t, func(c *client) {
+		c.Do("SET", "src", "value")
+
+		c.Do("SET", "dst", "old", "EX", "1000")
+		c.Do("EVAL", restore, "2", "src", "dst", "0", "REPLACE")
+		c.Do("GET", "dst")
+		c.Do("TTL", "dst")
+
+		c.Do("EVAL", restore, "2", "src", "dst", "1", "ABSTTL", "REPLACE")
+		c.Do("EXISTS", "dst")
+		c.Do("EVAL", restore, "2", "src", "dst", "1", "ABSTTL")
+		c.Do("EXISTS", "dst")
+	})
+}
+
 func TestCopy(t *testing.T) {
 	skip(t)
 	testRaw(t, func(c *client) {
