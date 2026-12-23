@@ -90,8 +90,11 @@ func (m *Miniredis) cmdDbsize(c *server.Peer, cmd string, args []string) {
 
 // FLUSHALL
 func (m *Miniredis) cmdFlushall(c *server.Peer, cmd string, args []string) {
-	if len(args) > 0 && strings.ToLower(args[0]) == "async" {
-		args = args[1:]
+	if len(args) > 0 {
+		switch strings.ToLower(args[0]) {
+		case "async", "sync":
+			args = args[1:]
+		}
 	}
 	if len(args) > 0 {
 		setDirty(c)
@@ -113,8 +116,11 @@ func (m *Miniredis) cmdFlushall(c *server.Peer, cmd string, args []string) {
 
 // FLUSHDB
 func (m *Miniredis) cmdFlushdb(c *server.Peer, cmd string, args []string) {
-	if len(args) > 0 && strings.ToLower(args[0]) == "async" {
-		args = args[1:]
+	if len(args) > 0 {
+		switch strings.ToLower(args[0]) {
+		case "async", "sync":
+			args = args[1:]
+		}
 	}
 	if len(args) > 0 {
 		setDirty(c)

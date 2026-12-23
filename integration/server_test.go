@@ -26,6 +26,10 @@ func TestServer(t *testing.T) {
 
 		c.Do("FLUSHDB", "aSyNc")
 		c.Do("FLUSHALL", "AsYnC")
+		c.Do("SET", "baz", "bak")
+		c.Do("FLUSHDB", "sYnC")
+		c.Do("DBSIZE")
+		c.Do("FLUSHALL", "SyNc")
 
 		// Failure cases
 		c.Error("wrong number", "DBSIZE", "foo")
@@ -34,6 +38,7 @@ func TestServer(t *testing.T) {
 		c.Error("syntax error", "FLUSHDB", "ASYNC", "foo")
 		c.Error("syntax error", "FLUSHDB", "ASYNC", "ASYNC")
 		c.Error("syntax error", "FLUSHALL", "ASYNC", "foo")
+		c.Error("syntax error", "FLUSHALL", "SYNC", "ASYNC")
 	})
 
 	testRaw(t, func(c *client) {
