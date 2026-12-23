@@ -57,6 +57,10 @@ func TestHll(t *testing.T) {
 				c.DoApprox(2, "PFCOUNT", "res3")
 			}
 
+			// Count several hlls at once
+			c.DoApprox(2, "PFCOUNT", "h1", "h2")             // all of h2 is in h1
+			c.DoApprox(2, "PFCOUNT", "h1", "h2", "h3", "h4") // h4 is empty
+
 			// without elements: creates the key, or changes nothing
 			c.Do("PFADD", "h5")
 			c.Do("EXISTS", "h5")

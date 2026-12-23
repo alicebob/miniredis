@@ -121,13 +121,35 @@ func TestPfcount(t *testing.T) {
 		proto.Int(3),
 	)
 
-	// Several hlls are involved - a sum of all the counts is returned
+	// Several hlls are involved - the count of their union is returned
 	mustDo(t, c,
 		"PFCOUNT",
 		"h1", // has 101 unique values
 		"h2", // has 3 unique values
 		"h3", // empty key
 		proto.Int(104),
+	)
+
+	// Members which are in several hlls count once
+	mustDo(t, c,
+		"PFADD", "h4", specificValue, "aap",
+		proto.Int(1),
+	)
+	mustDo(t, c,
+		"PFCOUNT",
+		"h1", // has 101 unique values
+		"h4", // has 2 unique values, 1 of them is in h1
+		"h4",
+		proto.Int(102),
+	)
+	// The hlls themselves don't change
+	mustDo(t, c,
+		"PFCOUNT", "h1",
+		proto.Int(101),
+	)
+	mustDo(t, c,
+		"PFCOUNT", "h4",
+		proto.Int(2),
 	)
 
 	// A nonexisting key
@@ -231,7 +253,7 @@ func TestPfmerge(t *testing.T) {
 
 		sum, err := s.PfCount("h5", "h6", "h7") // h7 is empty
 		ok(t, err)
-		equals(t, sum, 8)
+		equals(t, sum, 7) // common elem is counted once
 
 		s.PfMerge("h8", "h5", "h6")
 		sum, err = s.PfCount("h8")
