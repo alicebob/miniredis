@@ -876,6 +876,31 @@ func TestZunionstore(t *testing.T) {
 		c.Do("TYPE", "h1")
 		c.Do("TYPE", "h2")
 	})
+	// the destination is also a source
+	testRaw(t, func(c *client) {
+		c.Do("ZADD", "h1", "1.0", "key1")
+		c.Do("ZADD", "h2", "4.0", "key2")
+		c.Do("EXPIRE", "h2", "100")
+		c.Do("ZUNIONSTORE", "h2", "2", "h1", "h2")
+		c.Do("TTL", "h2")
+
+		c.Do("SADD", "s", "aap")
+		c.Do("ZUNIONSTORE", "s", "1", "s")
+		c.Do("ZRANGE", "s", "0", "-1", "WITHSCORES")
+		c.Do("DEL", "s")
+		c.Do("SADD", "s", "noot")
+		c.Do("SMEMBERS", "s")
+	})
+	// an error doesn't touch the destination
+	testRaw(t, func(c *client) {
+		c.Do("ZADD", "h1", "1.0", "key1")
+		c.Do("ZADD", "dest", "2.0", "key2")
+		c.Do("EXPIRE", "dest", "100")
+		c.Do("SET", "str", "1")
+		c.Error("wrong kind", "ZUNIONSTORE", "dest", "2", "h1", "str")
+		c.Do("ZRANGE", "dest", "0", "-1", "WITHSCORES")
+		c.Do("TTL", "dest")
+	})
 	// not a sorted set, still fine
 	testRaw(t, func(c *client) {
 		c.Do("SADD", "super", "1", "2", "3")

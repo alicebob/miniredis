@@ -1514,21 +1514,14 @@ func (m *Miniredis) cmdZunionstore(c *server.Peer, cmd string, args []string) {
 
 	withTx(m, c, func(c *server.Peer, ctx *connCtx) {
 		db := m.db(ctx.selectedDB)
-		deleteDest := true
-		for _, key := range keys {
-			if destination == key {
-				deleteDest = false
-			}
-		}
-		if deleteDest {
-			db.del(destination, true)
-		}
 
 		sset, err := executeZUnion(db, opts)
 		if err != nil {
 			c.WriteError(err.Error())
 			return
 		}
+
+		db.del(destination, true)
 		if sset.card() > 0 {
 			db.ssetSet(destination, sset)
 		}
