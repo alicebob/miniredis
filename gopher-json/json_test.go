@@ -43,7 +43,7 @@ func TestSimple(t *testing.T) {
 	assert(obj.name == jsonObj.name)
 	assert(obj.number == jsonObj.number)
 
-	assert(json.decode("null") == nil)
+	assert(json.decode("null") == json.null)
 
 	local status, err = pcall(function() json.decode() end)
 

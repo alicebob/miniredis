@@ -165,6 +165,8 @@ func TestLua(t *testing.T) {
 		c.Do("EVAL", "return {1,redis.status_reply('great')}", "0")
 		c.Do("EVAL", "return {ok = 'great', notok = 'yes'}", "0")       // doc error?
 		c.Do("EVAL", "return {1, 2, ok = 'great', notok = 'yes'}", "0") // doc error?
+		c.Do("EVAL", "return {{ok = 5}, {err = true}}", "0")
+		c.Do("EVAL", "return coroutine.create(function() end)", "0")
 
 		c.Error("type of arguments", "EVAL", "return redis.error_reply(1)", "0")
 		c.Error("type of arguments", "EVAL", "return redis.error_reply()", "0")
@@ -233,6 +235,17 @@ func TestLua(t *testing.T) {
 		c.Do("EVAL", `return redis.call("SET", "enc", cjson.encode({["foo"]="bar"}))`, "0")
 		c.Do("EVAL", `return redis.call("SET", "enc", cjson.encode({["foo"]={["foo"]=42}}))`, "0")
 		c.Do("GET", "enc")
+
+		c.Do("EVAL", `return cjson.encode(cjson.decode('{"foo":null}'))`, "0")
+		c.Do("EVAL", `return cjson.encode(cjson.decode('[1,null,[null,3]]'))`, "0")
+		c.Do("EVAL", `return cjson.decode('[1,null,3]')`, "0")
+		c.Do("EVAL", `return #cjson.decode('[1,null,3]')`, "0")
+		c.Do("EVAL", `return cjson.decode("null")`, "0")
+		c.Do("EVAL", `return cjson.decode('{"foo":null}').foo == cjson.null`, "0")
+		c.Do("EVAL", `return cjson.decode('{"foo":null}').foo == nil`, "0")
+		c.Do("EVAL", `return cjson.decode('{"foo":null}').bar == cjson.null`, "0")
+		c.Do("EVAL", `return type(cjson.null)`, "0")
+		c.Do("EVAL", `return cjson.decode('{"err":null,"ok":null}')`, "0")
 
 		c.Error(
 			"bad argument #1 to ",

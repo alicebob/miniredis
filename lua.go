@@ -233,11 +233,11 @@ func luaToRedis(l *lua.LState, c *server.Peer, value lua.LValue) {
 		// special case for tables with an 'err' or 'ok' field
 		// note: according to the docs this only counts when 'err' or 'ok' is
 		// the only field.
-		if s := t.RawGetString("err"); s.Type() != lua.LTNil {
+		if s := t.RawGetString("err"); s.Type() == lua.LTString {
 			c.WriteError(s.String())
 			return
 		}
-		if s := t.RawGetString("ok"); s.Type() != lua.LTNil {
+		if s := t.RawGetString("ok"); s.Type() == lua.LTString {
 			c.WriteInline(s.String())
 			return
 		}
@@ -262,7 +262,8 @@ func luaToRedis(l *lua.LState, c *server.Peer, value lua.LValue) {
 			luaToRedis(l, c, r)
 		}
 	default:
-		panic(fmt.Sprintf("wat: %T", t))
+		// everything else is a null, such as cjson.null
+		c.WriteNull()
 	}
 }
 
