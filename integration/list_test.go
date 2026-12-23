@@ -854,3 +854,43 @@ func TestBlmove(t *testing.T) {
 		},
 	)
 }
+
+func TestListMoveTTL(t *testing.T) {
+	skip(t)
+
+	for _, cmd := range [][]string{
+		{"RPOPLPUSH", "src", "dst"},
+		{"BRPOPLPUSH", "src", "dst", "1"},
+		{"LMOVE", "src", "dst", "LEFT", "RIGHT"},
+		{"BLMOVE", "src", "dst", "LEFT", "RIGHT", "1"},
+	} {
+		t.Run(cmd[0], func(t *testing.T) {
+			testRaw(t, func(c *client) {
+				move := func(src, dst string) {
+					c.Do(cmd[0], append([]string{src, dst}, cmd[3:]...)...)
+				}
+
+				// to another list
+				c.Do("RPUSH", "src", "a", "b")
+				c.Do("EXPIRE", "src", "1000")
+				move("src", "new")
+				c.Do("TTL", "src")
+				c.Do("TTL", "new")
+
+				// to a list with its own TTL
+				c.Do("RPUSH", "old", "c")
+				c.Do("EXPIRE", "old", "2000")
+				move("src", "old")
+				c.Do("TTL", "src")
+				c.Do("TTL", "old")
+
+				// the only element of a list, to the same list
+				c.Do("RPUSH", "same", "d")
+				c.Do("EXPIRE", "same", "3000")
+				move("same", "same")
+				c.Do("LRANGE", "same", "0", "-1")
+				c.Do("TTL", "same")
+			})
+		})
+	}
+}

@@ -309,6 +309,30 @@ func (db *RedisDB) listPop(k string) string {
 	return el
 }
 
+// listMove pops an element from src and pushes it to dst. Both directions are
+// either "left" or "right". src must have elements.
+func (db *RedisDB) listMove(src, dst, srcDir, dstDir string) string {
+	var (
+		elem string
+		ttl  = db.ttl[src] // in case we empty the list (deletes the entry)
+	)
+	if srcDir == "left" {
+		elem = db.listLpop(src)
+	} else {
+		elem = db.listPop(src)
+	}
+	if dstDir == "left" {
+		db.listLpush(dst, elem)
+	} else {
+		db.listPush(dst, elem)
+	}
+
+	if src == dst && ttl > 0 {
+		db.ttl[dst] = ttl
+	}
+	return elem
+}
+
 // setset replaces a whole set.
 func (db *RedisDB) setSet(k string, set setKey) {
 	db.keys[k] = keyTypeSet

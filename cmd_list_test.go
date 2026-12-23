@@ -1730,6 +1730,48 @@ func TestBrpoplpushTimeout(t *testing.T) {
 	}
 }
 
+// moving an element never changes the TTL of either list
+func TestListMoveTTL(t *testing.T) {
+	for _, cmd := range [][]string{
+		{"RPOPLPUSH", "src", "dst"},
+		{"BRPOPLPUSH", "src", "dst", "1"},
+		{"LMOVE", "src", "dst", "LEFT", "RIGHT"},
+		{"BLMOVE", "src", "dst", "LEFT", "RIGHT", "1"},
+	} {
+		t.Run(cmd[0], func(t *testing.T) {
+			s, c := runWithClient(t)
+
+			move := func(src, dst string) {
+				t.Helper()
+				args := append([]string{cmd[0], src, dst}, cmd[3:]...)
+				_, err := c.Do(args...)
+				ok(t, err)
+			}
+
+			// to another list
+			s.Push("src", "a", "b")
+			s.SetTTL("src", 10*time.Second)
+			move("src", "new")
+			equals(t, 10*time.Second, s.TTL("src"))
+			equals(t, time.Duration(0), s.TTL("new"))
+
+			// to a list with its own TTL
+			s.Push("old", "c")
+			s.SetTTL("old", 20*time.Second)
+			move("src", "old")
+			assert(t, !s.Exists("src"), "src is gone")
+			equals(t, 20*time.Second, s.TTL("old"))
+
+			// the only element of a list, to the same list
+			s.Push("same", "d")
+			s.SetTTL("same", 30*time.Second)
+			move("same", "same")
+			s.CheckList(t, "same", "d")
+			equals(t, 30*time.Second, s.TTL("same"))
+		})
+	}
+}
+
 func TestLmove(t *testing.T) {
 	s, c := runWithClient(t)
 
