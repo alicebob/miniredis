@@ -185,6 +185,52 @@ func TestScript(t *testing.T) {
 			proto.String(`{"foo":42}`),
 		)
 
+		// JSON null is cjson.null, not nil
+		mustDo(t, c,
+			"EVAL", `return cjson.encode(cjson.decode('{"foo":null}'))`, "0",
+			proto.String(`{"foo":null}`),
+		)
+		mustDo(t, c,
+			"EVAL", `return cjson.encode(cjson.decode('[1,null,[null,3]]'))`, "0",
+			proto.String(`[1,null,[null,3]]`),
+		)
+		mustDo(t, c,
+			"EVAL", `return cjson.decode('[1,null,3]')`, "0",
+			proto.Array(proto.Int(1), proto.Nil, proto.Int(3)),
+		)
+		mustDo(t, c,
+			"EVAL", `return #cjson.decode('[1,null,3]')`, "0",
+			proto.Int(3),
+		)
+		mustNil(t, c,
+			"EVAL", `return cjson.decode("null")`, "0",
+		)
+		mustDo(t, c,
+			"EVAL", `return cjson.decode('{"foo":null}').foo == cjson.null and cjson.null ~= nil`, "0",
+			proto.Int(1),
+		)
+		mustDo(t, c,
+			"EVAL", `return cjson.decode('{"err":null,"ok":null}')`, "0",
+			proto.Array(),
+		)
+		mustContain(t, c,
+			"EVAL", `return redis.call("SET", "foo", cjson.null)`, "0",
+			"arguments must be strings or integers",
+		)
+		// scripts don't share cjson.null
+		mustDo(t, c,
+			"EVAL", `pcall(setmetatable, cjson.null, {__index={foo="bar"}}) return 1`, "0",
+			proto.Int(1),
+		)
+		mustContain(t, c,
+			"EVAL", `return cjson.null.foo`, "0",
+			"attempt to index",
+		)
+		mustContain(t, c,
+			"EVAL", `return cjson.encode(newproxy()) .. "foo"`, "0",
+			"cannot perform concat",
+		)
+
 		mustContain(t, c,
 			"EVAL", `redis.encode()`, "0",
 			"Error compiling script",
@@ -418,6 +464,15 @@ func TestCmdEvalReply(t *testing.T) {
 	mustDo(t, c,
 		"EVAL", `return redis.status_reply("good")`, "0",
 		proto.Inline("good"),
+	)
+
+	mustDo(t, c,
+		"EVAL", `return {{ok=5}, {err=true}}`, "0",
+		proto.Array(proto.Array(), proto.Array()),
+	)
+
+	mustNil(t, c,
+		"EVAL", `return coroutine.create(function() end)`, "0",
 	)
 
 	mustContain(t, c,
