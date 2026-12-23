@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -778,12 +779,30 @@ func (db *RedisDB) fastForward(duration time.Duration) {
 		if value, ok := db.ttl[key]; ok {
 			db.ttl[key] = value - duration
 			db.checkTTL(key)
+			if value-duration <= 0 {
+				db.notifyExpired(key)
+			}
 		}
 
 		// Handle hash field TTLs
 		if db.t(key) == keyTypeHash {
 			db.checkHashFieldTTL(key, duration)
 		}
+	}
+}
+
+// notifyExpired publishes only key expiration events, not explicit deletions or
+// hash field expiration. Called with the Miniredis lock held after removing a key.
+func (db *RedisDB) notifyExpired(key string) {
+	flags := db.master.notifyFlags
+	if !strings.Contains(flags, "x") {
+		return
+	}
+	if strings.Contains(flags, "K") {
+		db.master.publish(fmt.Sprintf("__keyspace@%d__:%s", db.id, key), "expired")
+	}
+	if strings.Contains(flags, "E") {
+		db.master.publish(fmt.Sprintf("__keyevent@%d__:expired", db.id), key)
 	}
 }
 
