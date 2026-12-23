@@ -6,6 +6,7 @@ import (
 	"math"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -2563,4 +2564,28 @@ func TestXackdelValidation(t *testing.T) {
 			must0(t, c, "XLEN", "orders")
 		})
 	}
+}
+
+// XADD which fails doesn't create the key.
+func TestStreamAddError(t *testing.T) {
+	s, c := runWithClient(t)
+
+	for _, args := range [][]string{
+		{"+", "f", "v"},
+		{"0-0", "f", "v"},
+		{"x", "f", "v"},
+		{"MINID", "x", "1-1", "f", "v"},
+		{"MINID", "=", "1-x", "1-1", "f", "v"},
+	} {
+		res, err := c.Do(append([]string{"XADD", "s"}, args...)...)
+		ok(t, err)
+		assert(t, strings.HasPrefix(res, "-ERR"), "XADD %v: %q", args, res)
+		assert(t, !s.Exists("s"), "XADD %v made a key", args)
+	}
+
+	// still works
+	mustDo(t, c, "XADD", "s", "MINID", "2", "1-1", "f", "v", proto.String("1-1"))
+	mustDo(t, c, "XLEN", "s", proto.Int(0))
+	mustDo(t, c, "XADD", "s", "+", "f", "v", proto.Error(msgInvalidStreamID))
+	mustDo(t, c, "TYPE", "s", proto.Inline("stream"))
 }

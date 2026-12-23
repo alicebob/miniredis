@@ -72,6 +72,10 @@ func (m *Miniredis) cmdXadd(c *server.Peer, cmd string, args []string) {
 				args = args[1:]
 			}
 			minID = args[0]
+			if _, err := parseStreamID(minID); err != nil {
+				c.WriteError(msgInvalidStreamID)
+				return
+			}
 			args = args[1:]
 		}
 		if len(args) < 1 {
@@ -98,12 +102,15 @@ func (m *Miniredis) cmdXadd(c *server.Peer, cmd string, args []string) {
 			c.WriteError(err.Error())
 			return
 		}
-		if s == nil {
+		isNew := s == nil
+		if isNew {
 			if !makeStream {
 				c.WriteNull()
 				return
 			}
-			s, _ = db.newStream(key)
+			// Only store it once the entry is added, so that a bad ID
+			// doesn't leave an empty stream behind.
+			s = newStreamKey()
 		}
 
 		newID, err := s.add(entryID, values, m.effectiveNow())
@@ -115,6 +122,10 @@ func (m *Miniredis) cmdXadd(c *server.Peer, cmd string, args []string) {
 				c.WriteError(err.Error())
 			}
 			return
+		}
+		if isNew {
+			db.keys[key] = keyTypeStream
+			db.streamKeys[key] = s
 		}
 		if maxlen >= 0 {
 			s.trim(maxlen)
