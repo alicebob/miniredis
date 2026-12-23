@@ -41,6 +41,24 @@ func TestKeys(t *testing.T) {
 		c.DoSorted("KEYS", `*o*`)
 		c.DoSorted("KEYS", `[]*`) // nothing
 	})
+
+	testRaw(t, func(c *client) {
+		c.Do("MSET", "a", "1", "b", "2", "d", "3", "7", "4", "\u00e9", "5", "a\xff", "6", `a\`, "7", `\Ex`, "8")
+		c.DoSorted("KEYS", `[a-c]`)
+		c.DoSorted("KEYS", `[c-a]`)
+		c.DoSorted("KEYS", `[^a-c]`)
+		c.DoSorted("KEYS", `[a-]`)
+		c.DoSorted("KEYS", `[\d]`)
+		c.DoSorted("KEYS", `[\8]`)
+		c.DoSorted("KEYS", `[[:foo:]]`)
+		c.DoSorted("KEYS", `[ab`)
+		c.DoSorted("KEYS", `a\`)
+		c.DoSorted("KEYS", `\\E?`)
+		c.DoSorted("KEYS", `?`)
+		c.DoSorted("KEYS", `??`)
+		c.DoSorted("KEYS", "a\xff")
+		c.DoSorted("KEYS", "*\xff*")
+	})
 }
 
 func TestRandom(t *testing.T) {

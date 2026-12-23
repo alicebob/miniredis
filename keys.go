@@ -1,83 +1,105 @@
 package miniredis
 
-// Translate the 'KEYS' or 'PSUBSCRIBE' argument ('foo*', 'f??', &c.) into a regexp.
+// matchGlob tests a key against the glob patterns from KEYS, SCAN, PSUBSCRIBE,
+// &c. ('foo*', 'f??', 'f[a-z]', ...). Any pattern is valid, and it works on
+// bytes, not on runes. This follows stringmatchlen() from Redis.
+func matchGlob(pat, s string) bool {
+	if pat == "*" {
+		// Redis doesn't look at the string at all, which matters only for
+		// the empty string.
+		return true
+	}
+	matched, _ := matchGlobRec(pat, s)
+	return matched
+}
 
-import (
-	"bytes"
-	"regexp"
-)
-
-// patternRE compiles a glob to a regexp. Returns nil if the given
-// pattern will never match anything.
-// The general strategy is to sandwich all non-meta characters between \Q...\E.
-func patternRE(k string) *regexp.Regexp {
-	re := bytes.Buffer{}
-	re.WriteString(`(?s)^\Q`)
-	for i := 0; i < len(k); i++ {
-		p := k[i]
-		switch p {
+// matchGlobRec does the work for matchGlob. The second return value is set if
+// a '*' couldn't match any suffix of s, in which case it's no use for the
+// earlier '*'s to try longer matches. It avoids exponential run time.
+func matchGlobRec(pat, s string) (bool, bool) {
+	for len(pat) > 0 && len(s) > 0 {
+		switch pat[0] {
 		case '*':
-			re.WriteString(`\E.*\Q`)
+			for len(pat) > 1 && pat[1] == '*' {
+				pat = pat[1:]
+			}
+			if len(pat) == 1 {
+				return true, false
+			}
+			for ; len(s) > 0; s = s[1:] {
+				matched, stop := matchGlobRec(pat[1:], s)
+				if matched || stop {
+					return matched, stop
+				}
+			}
+			return false, true
 		case '?':
-			re.WriteString(`\E.\Q`)
+			pat = pat[1:]
 		case '[':
-			charClass := bytes.Buffer{}
-			i++
-			for ; i < len(k); i++ {
-				if k[i] == ']' {
-					break
-				}
-				if k[i] == '\\' {
-					if i == len(k)-1 {
-						// Ends with a '\'. U-huh.
-						return nil
-					}
-					charClass.WriteByte(k[i])
-					i++
-					charClass.WriteByte(k[i])
-					continue
-				}
-				charClass.WriteByte(k[i])
+			var matched bool
+			matched, pat = matchGlobClass(pat[1:], s[0])
+			if !matched {
+				return false, false
 			}
-			if charClass.Len() == 0 {
-				// '[]' is valid in Redis, but matches nothing.
-				return nil
-			}
-			re.WriteString(`\E[`)
-			re.Write(charClass.Bytes())
-			re.WriteString(`]\Q`)
-
-		case '\\':
-			if i == len(k)-1 {
-				// Ends with a '\'. U-huh.
-				return nil
-			}
-			// Forget the \, keep the next char.
-			i++
-			re.WriteByte(k[i])
-			continue
 		default:
-			re.WriteByte(p)
+			if pat[0] == '\\' && len(pat) > 1 {
+				// Forget the \, keep the next char.
+				pat = pat[1:]
+			}
+			if pat[0] != s[0] {
+				return false, false
+			}
+			pat = pat[1:]
+		}
+		s = s[1:]
+		if len(s) == 0 {
+			for len(pat) > 0 && pat[0] == '*' {
+				pat = pat[1:]
+			}
 		}
 	}
-	re.WriteString(`\E$`)
-	return regexp.MustCompile(re.String())
+	return len(pat) == 0 && len(s) == 0, false
+}
+
+// matchGlobClass tests a character against a character class. pat is the
+// pattern after the '['. Returns the pattern after the ']', which is optional
+// if the class is the last thing in the pattern.
+func matchGlobClass(pat string, c byte) (bool, string) {
+	not := len(pat) > 0 && pat[0] == '^'
+	if not {
+		pat = pat[1:]
+	}
+	matched := false
+	for len(pat) > 0 && pat[0] != ']' {
+		switch {
+		case pat[0] == '\\' && len(pat) >= 2:
+			matched = matched || pat[1] == c
+			pat = pat[2:]
+		case len(pat) >= 3 && pat[1] == '-':
+			start, end := pat[0], pat[2]
+			if start > end {
+				start, end = end, start
+			}
+			matched = matched || (start <= c && c <= end)
+			pat = pat[3:]
+		default:
+			matched = matched || pat[0] == c
+			pat = pat[1:]
+		}
+	}
+	if len(pat) > 0 {
+		pat = pat[1:] // the ']'
+	}
+	return matched != not, pat
 }
 
 // matchKeys filters only matching keys.
-// The returned boolean is whether the match pattern was valid
-func matchKeys(keys []string, match string) ([]string, bool) {
-	re := patternRE(match)
-	if re == nil {
-		// Special case: the given pattern won't match anything or is invalid.
-		return nil, false
-	}
+func matchKeys(keys []string, match string) []string {
 	var res []string
 	for _, k := range keys {
-		if !re.MatchString(k) {
-			continue
+		if matchGlob(match, k) {
+			res = append(res, k)
 		}
-		res = append(res, k)
 	}
-	return res, true
+	return res
 }

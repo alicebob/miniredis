@@ -1693,7 +1693,7 @@ func (m *Miniredis) cmdZscan(c *server.Peer, cmd string, args []string) {
 
 		members := db.ssetMembers(opts.key)
 		if opts.withMatch {
-			members, _ = matchKeys(members, opts.match)
+			members = matchKeys(members, opts.match)
 		}
 
 		low := opts.cursor

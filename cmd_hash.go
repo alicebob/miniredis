@@ -565,7 +565,7 @@ func (m *Miniredis) cmdHscan(c *server.Peer, cmd string, args []string) {
 
 		members := db.hashFields(opts.key)
 		if opts.withMatch {
-			members, _ = matchKeys(members, opts.match)
+			members = matchKeys(members, opts.match)
 		}
 
 		c.WriteLen(2)
