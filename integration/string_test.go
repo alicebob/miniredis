@@ -877,6 +877,22 @@ func TestGetexWrongTypePreservesTTL(t *testing.T) {
 	}
 }
 
+func TestStringExpireInThePast(t *testing.T) {
+	skip(t)
+	for _, option := range []string{"EXAT", "PXAT"} {
+		testRaw(t, func(c *client) {
+			c.Do("SET", "key", "value")
+			c.Do("GETEX", "key", option, "1")
+			c.Do("EXISTS", "key")
+
+			c.Do("SET", "key", "value", option, "1")
+			c.Do("EXISTS", "key")
+			c.Do("SETNX", "key", "value")
+			c.Do("TTL", "key")
+		})
+	}
+}
+
 func TestSetConflictingOptions(t *testing.T) {
 	skip(t)
 	for _, options := range [][]string{{"NX", "XX"}, {"XX", "NX"}, {"KEEPTTL", "EX", "10"}, {"EX", "10", "KEEPTTL"}, {"PX", "10000", "KEEPTTL"}, {"KEEPTTL", "EXAT", "2345678901"}, {"PXAT", "2345678901000", "KEEPTTL"}, {"NX", "IFEQ", "old"}, {"XX", "IFNE", "new"}, {"IFEQ", "old", "IFNE", "old"}} {
