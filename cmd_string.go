@@ -856,6 +856,7 @@ func (m *Miniredis) cmdBitcount(c *server.Peer, cmd string, args []string) {
 		useRange bool
 		start    int
 		end      int
+		bitUnit  bool
 		key      string
 	}
 	opts.key, args = args[0], args[1:]
@@ -868,6 +869,12 @@ func (m *Miniredis) cmdBitcount(c *server.Peer, cmd string, args []string) {
 			return
 		}
 		args = args[2:]
+		if len(args) > 0 {
+			if ok := optBitUnit(c, args[0], &opts.bitUnit); !ok {
+				return
+			}
+			args = args[1:]
+		}
 	}
 	if len(args) != 0 {
 		c.WriteError(msgSyntaxError)
@@ -893,11 +900,17 @@ func (m *Miniredis) cmdBitcount(c *server.Peer, cmd string, args []string) {
 		}
 
 		v := db.stringKeys[opts.key]
+		start, end := 0, len(v)*8
 		if opts.useRange {
-			v = withRange(v, opts.start, opts.end)
+			if opts.bitUnit {
+				start, end = redisRange(len(v)*8, opts.start, opts.end, true)
+			} else {
+				start, end = redisRange(len(v), opts.start, opts.end, true)
+				start, end = start*8, end*8
+			}
 		}
 
-		c.WriteInt(countBits([]byte(v)))
+		c.WriteInt(countBits(v, start, end))
 	})
 }
 
@@ -978,7 +991,7 @@ func (m *Miniredis) cmdBitop(c *server.Peer, cmd string, args []string) {
 
 // BITPOS
 func (m *Miniredis) cmdBitpos(c *server.Peer, cmd string, args []string) {
-	if !m.isValidCMD(c, cmd, args, between(2, 4)) {
+	if !m.isValidCMD(c, cmd, args, atLeast(2)) {
 		return
 	}
 
@@ -988,6 +1001,7 @@ func (m *Miniredis) cmdBitpos(c *server.Peer, cmd string, args []string) {
 		Start   int
 		End     int
 		WithEnd bool
+		BitUnit bool
 	}
 
 	opts.Key = args[0]
@@ -1004,6 +1018,16 @@ func (m *Miniredis) cmdBitpos(c *server.Peer, cmd string, args []string) {
 			return
 		}
 		opts.WithEnd = true
+	}
+	if len(args) > 4 {
+		if ok := optBitUnit(c, args[4], &opts.BitUnit); !ok {
+			return
+		}
+	}
+	if len(args) > 5 {
+		setDirty(c)
+		c.WriteError(msgSyntaxError)
+		return
 	}
 
 	withTx(m, c, func(c *server.Peer, ctx *connCtx) {
@@ -1027,48 +1051,36 @@ func (m *Miniredis) cmdBitpos(c *server.Peer, cmd string, args []string) {
 			return
 		}
 		value := db.stringKeys[opts.Key]
-		start := opts.Start
-		end := opts.End
+		start, end, unit := opts.Start, opts.End, 8
+		if opts.BitUnit {
+			unit = 1
+		}
+		length := len(value) * 8 / unit
 		if start < 0 {
-			start += len(value)
+			start += length
 			if start < 0 {
 				start = 0
 			}
 		}
-		if start > len(value) {
-			start = len(value)
-		}
-
-		if opts.WithEnd {
-			if end < 0 {
-				end += len(value)
-			}
+		if end < 0 {
+			end += length
 			if end < 0 {
 				end = 0
 			}
-			end++ // +1 for redis end semantics
-			if end > len(value) {
-				end = len(value)
-			}
-		} else {
-			end = len(value)
+		}
+		if !opts.WithEnd || end >= length {
+			end = length - 1
 		}
 
-		if start != 0 || opts.WithEnd {
-			if end < start {
-				value = ""
-			} else {
-				value = value[start:end]
+		pos := -1
+		if start <= end {
+			// +1 for redis end semantics
+			pos = bitPos(value, start*unit, (end+1)*unit, opts.Bit == 1)
+			// Special case when looking for 0, but not when start and end are
+			// given.
+			if opts.Bit == 0 && pos == -1 && !opts.WithEnd {
+				pos = len(value) * 8
 			}
-		}
-		pos := bitPos([]byte(value), opts.Bit == 1)
-		if pos >= 0 {
-			pos += start * 8
-		}
-		// Special case when looking for 0, but not when start and end are
-		// given.
-		if opts.Bit == 0 && pos == -1 && !opts.WithEnd && len(value) > 0 {
-			pos = start*8 + len(value)*8
 		}
 		c.WriteInt(pos)
 	})
@@ -1261,10 +1273,34 @@ func withRange(v string, start, end int) string {
 	return v[s:e]
 }
 
-func countBits(v []byte) int {
+// optBitUnit parses the BYTE or BIT argument of BITCOUNT and BITPOS.
+func optBitUnit(c *server.Peer, src string, bitUnit *bool) bool {
+	switch strings.ToUpper(src) {
+	case "BIT":
+		*bitUnit = true
+	case "BYTE":
+		*bitUnit = false
+	default:
+		setDirty(c)
+		c.WriteError(msgSyntaxError)
+		return false
+	}
+	return true
+}
+
+// countBits counts the set bits in the bit range [start, end).
+func countBits(v string, start, end int) int {
 	count := 0
-	for _, b := range []byte(v) {
-		count += bits.OnesCount8(uint8(b))
+	for start < end {
+		if start%8 == 0 && end-start >= 8 {
+			count += bits.OnesCount8(v[start/8])
+			start += 8
+			continue
+		}
+		if toBits(v[start/8])[start%8] {
+			count++
+		}
+		start++
 	}
 	return count
 }
@@ -1287,14 +1323,22 @@ func sliceBinOp(f func(a, b byte) byte, a, b []byte) []byte {
 	return res
 }
 
-// Return the number of the first bit set/unset.
-func bitPos(s []byte, bit bool) int {
-	for i, b := range s {
-		for j, set := range toBits(b) {
-			if set == bit {
-				return i*8 + j
-			}
+// bitPos returns the offset of the first set/unset bit in the bit range
+// [start, end), or -1.
+func bitPos(v string, start, end int, bit bool) int {
+	var skip byte // has no bits we look for
+	if !bit {
+		skip = 0xff
+	}
+	for start < end {
+		if start%8 == 0 && end-start >= 8 && v[start/8] == skip {
+			start += 8
+			continue
 		}
+		if toBits(v[start/8])[start%8] == bit {
+			return start
+		}
+		start++
 	}
 	return -1
 }
