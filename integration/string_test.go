@@ -321,6 +321,7 @@ func TestGetrange(t *testing.T) {
 		c.Do("GETRANGE", "foo", "0", "-400")
 		c.Do("GETRANGE", "foo", "-4", "-4")
 		c.Do("GETRANGE", "foo", "4", "2")
+		c.Do("GETRANGE", "foo", "-300", "-400")
 		c.Error("not an integer", "GETRANGE", "foo", "aap", "2")
 		c.Error("not an integer", "GETRANGE", "foo", "4", "aap")
 		c.Error("wrong number", "GETRANGE", "foo", "4", "2", "aap")
@@ -472,6 +473,14 @@ func TestBitcount(t *testing.T) {
 		c.Do("BITCOUNT", "str", "-2", "-1")
 		c.Do("BITCOUNT", "str", "-2", "-12")
 		c.Do("BITCOUNT", "utf8", "0", "0")
+		c.Do("BITCOUNT", "str", "-200", "-201")
+		c.Do("BITCOUNT", "str", "1", "2", "BYTE")
+		c.Do("BITCOUNT", "str", "1", "2", "bit")
+		c.Do("BITCOUNT", "str", "5", "30", "BIT")
+		c.Do("BITCOUNT", "str", "-5", "-2", "BIT")
+		c.Do("BITCOUNT", "str", "-343", "-344", "BIT")
+		c.Do("BITCOUNT", "nosuch", "1", "2", "BIT")
+		c.Error("syntax error", "BITCOUNT", "str", "1", "2", "BITS")
 
 		c.Do("SETBIT", "A", "10", "1")
 		c.Do("BITCOUNT", "A", "0", "100000")
@@ -656,6 +665,21 @@ func TestBitpos(t *testing.T) {
 		c.Do("BITPOS", "nosuch", "1")
 		c.Do("BITPOS", "nosuch", "1", "0")
 		c.Do("BITPOS", "nosuch", "1", "0", "0")
+
+		for _, bit := range []string{"0", "1"} {
+			for _, key := range []string{"a", "e", "empty", "nosuch"} {
+				for _, unit := range []string{"BIT", "byte"} {
+					c.Do("BITPOS", key, bit, "0", "-1", unit)
+					c.Do("BITPOS", key, bit, "1", "2", unit)
+					c.Do("BITPOS", key, bit, "3", "17", unit)
+					c.Do("BITPOS", key, bit, "-9", "-2", unit)
+					c.Do("BITPOS", key, bit, "-1", "-200", unit)
+					c.Do("BITPOS", key, bit, "0", "9223372036854775807", unit)
+				}
+			}
+		}
+		c.Error("syntax error", "BITPOS", "a", "1", "0", "1", "BITS")
+		c.Error("syntax error", "BITPOS", "a", "1", "0", "1", "BIT", "BIT")
 
 		c.Do("HSET", "hash", "aap", "noot")
 		c.Error("wrong kind", "BITPOS", "hash", "1")

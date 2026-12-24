@@ -1082,6 +1082,7 @@ func TestGetrange(t *testing.T) {
 		test(1, 2, "bc")
 		test(1, 100, "bcdefg")
 		test(-4, -2, "def")
+		test(-7, -8, "")
 		test(0, -1, "abcdefg")
 		test(0, -2, "abcdef")
 		test(0, -100, "a") // Redis is funny
@@ -1253,6 +1254,23 @@ func TestBitcount(t *testing.T) {
 		test(0, 0, 3)  // "a"
 		test(0, 3, 13) // "abcd"
 		test(2, -2, 4) // "c"
+		test(-4, -5, 0)
+
+		testUnit := func(s, e int, unit string, res int) {
+			t.Helper()
+			mustDo(t, c,
+				"BITCOUNT", "foo", strconv.Itoa(s), strconv.Itoa(e), unit,
+				proto.Int(res),
+			)
+		}
+		testUnit(0, 1, "BYTE", 6)  // "ab"
+		testUnit(0, 1, "BIT", 1)   // 01
+		testUnit(1, 2, "bit", 2)   // 11
+		testUnit(5, 17, "BIT", 5)  // 001 01100010 01
+		testUnit(-3, -1, "BIT", 1) // 100
+		testUnit(0, 100, "BIT", 13)
+		testUnit(40, 50, "BIT", 0)
+		testUnit(-31, -32, "BIT", 0)
 	}
 
 	// Wrong type of existing key
@@ -1281,6 +1299,14 @@ func TestBitcount(t *testing.T) {
 		mustDo(t, c,
 			"BITCOUNT", "many", "12", "noint",
 			proto.Error(msgInvalidInt),
+		)
+		mustDo(t, c,
+			"BITCOUNT", "many", "1", "2", "BITS",
+			proto.Error(msgSyntaxError),
+		)
+		mustDo(t, c,
+			"BITCOUNT", "many", "1", "2", "BIT", "BIT",
+			proto.Error(msgSyntaxError),
 		)
 	}
 }
@@ -1888,6 +1914,33 @@ func TestSetConflictingOptions(t *testing.T) {
 			mustDo(t, c, "EXEC", proto.Array(proto.Error(msgSyntaxError)))
 		})
 	}
+}
+
+func TestBitposUnit(t *testing.T) {
+	s, c := runWithClient(t)
+
+	s.Set("str", "\xff\xf0\x00") // 12 ones, 12 zeros
+	for _, tc := range []struct {
+		bit, start, end, unit string
+		want                  int
+	}{
+		{"0", "0", "2", "BYTE", 12},
+		{"1", "1", "2", "byte", 8},
+		{"0", "0", "2", "BIT", -1},
+		{"0", "3", "12", "BIT", 12},
+		{"0", "14", "20", "bit", 14},
+		{"1", "5", "6", "BIT", 5},
+		{"1", "11", "-1", "BIT", 11},
+		{"1", "12", "-1", "BIT", -1},
+		{"0", "-3", "-1", "BIT", 21},
+		{"0", "24", "30", "BIT", -1},
+		{"1", "0", "9223372036854775807", "BYTE", 0},
+	} {
+		mustDo(t, c, "BITPOS", "str", tc.bit, tc.start, tc.end, tc.unit, proto.Int(tc.want))
+	}
+
+	mustDo(t, c, "BITPOS", "str", "1", "0", "1", "BITS", proto.Error(msgSyntaxError))
+	mustDo(t, c, "BITPOS", "str", "1", "0", "1", "BIT", "BIT", proto.Error(msgSyntaxError))
 }
 
 func TestBitposInvalidBit(t *testing.T) {

@@ -235,8 +235,12 @@ func stripZeros(sv string) string {
 // Used for string range and list range things.
 // The results can be used as: v[start:end]
 // Note that GETRANGE (on a string key) never returns an empty string when end
-// is a large negative number.
+// is a large negative number, unless start is also negative and is after end.
 func redisRange(l, start, end int, stringSymantics bool) (int, int) {
+	if stringSymantics && start < 0 && end < 0 && start > end {
+		return 0, 0
+	}
+
 	if start < 0 {
 		start = l + start
 		if start < 0 {
