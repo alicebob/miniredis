@@ -118,6 +118,8 @@ func (m *Miniredis) cmdHello(c *server.Peer, cmd string, args []string) {
 		version  int
 		username string
 		password string
+		name     string
+		withName bool
 	}
 
 	if ok := optIntErr(c, args[0], &opts.version, "ERR Protocol version is not an integer or out of range"); !ok {
@@ -147,7 +149,12 @@ func (m *Miniredis) cmdHello(c *server.Peer, cmd string, args []string) {
 				c.WriteError(fmt.Sprintf("ERR Syntax error in HELLO option '%s'", args[0]))
 				return
 			}
-			_, args = args[1], args[2:]
+			opts.name, args = args[1], args[2:]
+			if !validClientName(opts.name) {
+				c.WriteError(msgInvalidClientName)
+				return
+			}
+			opts.withName = true
 		default:
 			c.WriteError(fmt.Sprintf("ERR Syntax error in HELLO option '%s'", args[0]))
 			return
@@ -171,6 +178,9 @@ func (m *Miniredis) cmdHello(c *server.Peer, cmd string, args []string) {
 		getCtx(c).authenticated = true
 	}
 
+	if opts.withName {
+		c.ClientName = opts.name
+	}
 	c.Resp3 = opts.version == 3
 
 	c.WriteMapLen(7)

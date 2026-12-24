@@ -520,6 +520,9 @@ func TestClient(t *testing.T) {
 		c.Error("wrong number", "CLIENT", "GETNAME", "foo")
 		c.Error("contain spaces", "CLIENT", "SETNAME", "miniredis tests")
 		c.Error("contain spaces", "CLIENT", "SETNAME", "miniredis\ntests")
+		c.Error("contain spaces", "CLIENT", "SETNAME", "miniredis\ttests")
+		c.Error("contain spaces", "CLIENT", "SETNAME", "café")
+		c.Do("CLIENT", "GETNAME")
 	})
 
 	testRaw2(t, func(c1, c2 *client) {
