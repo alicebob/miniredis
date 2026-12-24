@@ -758,3 +758,39 @@ func TestSort(t *testing.T) {
 		})
 	})
 }
+
+// Integers which Redis doesn't accept, although Go's strconv does.
+func TestNonCanonicalInts(t *testing.T) {
+	skip(t)
+	testRaw(t, func(c *client) {
+		c.Do("RPUSH", "l", "a", "b", "c")
+		c.Do("SET", "s", "hello")
+		c.Do("HSET", "h", "f", "1")
+		c.Do("ZADD", "z", "1", "one", "2", "two")
+		for _, n := range []string{"+1", "01", "-0", " 1", "1 ", "0x1", "1_0", ""} {
+			c.Error("not an integer", "LTRIM", "l", "0", n)
+			c.Error("not an integer", "LRANGE", "l", "0", n)
+			c.Error("not an integer", "LINDEX", "l", n)
+			c.Error("not an integer", "LSET", "l", n, "x")
+			c.Error("not an integer", "LREM", "l", n, "a")
+			c.Error("not an integer", "INCRBY", "counter", n)
+			c.Error("not an integer", "DECRBY", "counter", n)
+			c.Error("not an integer", "HINCRBY", "h", "f", n)
+			c.Error("not an integer", "GETRANGE", "s", "0", n)
+			c.Error("not an integer", "EXPIRE", "s", n)
+			c.Error("not an integer", "ZRANGE", "z", "0", n)
+			c.Error("not an integer", "ZRANGE", "z", "-inf", "+inf", "BYSCORE", "LIMIT", n, "1")
+			c.Error("not an integer", "ZREMRANGEBYRANK", "z", "0", n)
+			c.Error("not an integer", "ZUNION", n, "z")
+			c.Error("not an integer", "ZRANDMEMBER", "z", n)
+		}
+		c.Do("LRANGE", "l", "0", "-1")
+		c.Do("EXISTS", "counter")
+		c.Do("HGET", "h", "f")
+		c.Do("TTL", "s")
+		c.Do("ZRANGE", "z", "0", "-1")
+
+		c.Do("LRANGE", "l", "-9223372036854775808", "9223372036854775807")
+		c.Error("not an integer", "LRANGE", "l", "0", "9223372036854775808")
+	})
+}
