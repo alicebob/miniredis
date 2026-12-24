@@ -18,6 +18,8 @@ func commandsHash(m *Miniredis) {
 	m.srv.Register("HEXISTS", m.cmdHexists, server.ReadOnlyOption())
 	m.srv.Register("HGET", m.cmdHget, server.ReadOnlyOption())
 	m.srv.Register("HGETALL", m.cmdHgetall, server.ReadOnlyOption())
+	m.srv.Register("HGETDEL", m.cmdHgetdel)
+	m.srv.Register("HGETEX", m.cmdHgetex)
 	m.srv.Register("HINCRBY", m.cmdHincrby)
 	m.srv.Register("HINCRBYFLOAT", m.cmdHincrbyfloat)
 	m.srv.Register("HKEYS", m.cmdHkeys, server.ReadOnlyOption())
@@ -1146,6 +1148,177 @@ func (m *Miniredis) cmdHsetex(c *server.Peer, cmd string, args []string) {
 
 		c.WriteInt(1)
 	})
+}
+
+// HGETDEL
+func (m *Miniredis) cmdHgetdel(c *server.Peer, cmd string, args []string) {
+	if !m.isValidCMD(c, cmd, args, atLeast(4)) {
+		return
+	}
+
+	key := args[0]
+	fields, errMsg := parseGetFieldsArgs(args[1:])
+	if errMsg != "" {
+		setDirty(c)
+		c.WriteError(errMsg)
+		return
+	}
+
+	withTx(m, c, func(c *server.Peer, ctx *connCtx) {
+		db := m.db(ctx.selectedDB)
+
+		if t, ok := db.keys[key]; ok && t != keyTypeHash {
+			c.WriteError(msgWrongType)
+			return
+		}
+
+		deleted := 0
+		c.WriteLen(len(fields))
+		for _, field := range fields {
+			v, ok := db.hashKeys[key][field]
+			if !ok {
+				c.WriteNull()
+				continue
+			}
+			c.WriteBulk(v)
+			delete(db.hashKeys[key], field)
+			delete(db.hashTTLs[key], field)
+			deleted++
+		}
+
+		if deleted == 0 {
+			return
+		}
+		if len(db.hashKeys[key]) == 0 {
+			db.del(key, true)
+		} else {
+			db.incr(key)
+		}
+	})
+}
+
+// HGETEX
+func (m *Miniredis) cmdHgetex(c *server.Peer, cmd string, args []string) {
+	if !m.isValidCMD(c, cmd, args, atLeast(4)) {
+		return
+	}
+
+	key, args := args[0], args[1:]
+	var (
+		ttlMode string // "", "EX", "PX", "EXAT", "PXAT", or "PERSIST"
+		ttlVal  int64
+	)
+	if len(args) > 0 && strings.ToUpper(args[0]) != "FIELDS" {
+		opt := strings.ToUpper(args[0])
+		switch opt {
+		case "EX", "PX", "EXAT", "PXAT", "PERSIST":
+		default:
+			setDirty(c)
+			c.WriteError(fmt.Sprintf(msgMandatoryArgument, "FIELDS"))
+			return
+		}
+		ttlMode = opt
+		args = args[1:]
+		if opt != "PERSIST" {
+			if len(args) == 0 {
+				setDirty(c)
+				c.WriteError(msgSyntaxError)
+				return
+			}
+			if err := optInt64Simple(args[0], &ttlVal); err != nil {
+				setDirty(c)
+				c.WriteError(err.Error())
+				return
+			}
+			if ttlVal < 0 {
+				setDirty(c)
+				c.WriteError("ERR invalid expire time, must be >= 0")
+				return
+			}
+			args = args[1:]
+		}
+	}
+
+	fields, errMsg := parseGetFieldsArgs(args)
+	if errMsg != "" {
+		setDirty(c)
+		c.WriteError(errMsg)
+		return
+	}
+
+	withTx(m, c, func(c *server.Peer, ctx *connCtx) {
+		db := m.db(ctx.selectedDB)
+
+		if t, ok := db.keys[key]; ok && t != keyTypeHash {
+			c.WriteError(msgWrongType)
+			return
+		}
+
+		var ttl time.Duration
+		switch ttlMode {
+		case "EX":
+			ttl = time.Duration(ttlVal) * time.Second
+		case "PX":
+			ttl = time.Duration(ttlVal) * time.Millisecond
+		case "EXAT":
+			ttl = m.at(ttlVal, time.Second)
+		case "PXAT":
+			ttl = m.at(ttlVal, time.Millisecond)
+		}
+
+		changed := 0
+		c.WriteLen(len(fields))
+		for _, field := range fields {
+			v, ok := db.hashKeys[key][field]
+			if !ok {
+				c.WriteNull()
+				continue
+			}
+			c.WriteBulk(v)
+
+			switch ttlMode {
+			case "":
+				continue
+			case "PERSIST":
+				if _, ok := db.hashTTLs[key][field]; ok {
+					delete(db.hashTTLs[key], field)
+					changed++
+				}
+				continue
+			}
+			if ttl <= 0 {
+				// EX 0, or a deadline in the past, expires the field right away.
+				delete(db.hashKeys[key], field)
+				delete(db.hashTTLs[key], field)
+				changed++
+				continue
+			}
+			if db.hashTTLs[key] == nil {
+				db.hashTTLs[key] = map[string]time.Duration{}
+			}
+			db.hashTTLs[key][field] = ttl
+			changed++
+		}
+
+		if changed == 0 {
+			return
+		}
+		if len(db.hashKeys[key]) == 0 {
+			db.del(key, true)
+		} else {
+			db.incr(key)
+		}
+	})
+}
+
+// parseGetFieldsArgs is parseFieldsArgs for HGETDEL and HGETEX, which have
+// a single error for a numfields which isn't a positive integer.
+func parseGetFieldsArgs(args []string) ([]string, string) {
+	fields, errMsg := parseFieldsArgs(args)
+	if errMsg == msgNumFieldsInvalid {
+		errMsg = msgNumFieldsPositive
+	}
+	return fields, errMsg
 }
 
 // parseFieldsArgs parses "FIELDS numfields field [field ...]" from args.
