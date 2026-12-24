@@ -1440,6 +1440,14 @@ func (m *Miniredis) cmdXtrim(c *server.Peer, cmd string, args []string) {
 	}
 
 	withTx(m, c, func(c *server.Peer, ctx *connCtx) {
+		if opts.strategy == "MINID" {
+			// Redis validates the ID at execution time, even for a missing stream.
+			if _, err := parseStreamID(opts.threshold); err != nil {
+				c.WriteError(err.Error())
+				return
+			}
+		}
+
 		db := m.db(ctx.selectedDB)
 		s, err := db.stream(opts.stream)
 		if err != nil {
