@@ -107,6 +107,8 @@ Implemented commands:
    - HEXPIREAT
    - HGET
    - HGETALL
+   - HGETDEL
+   - HGETEX
    - HINCRBY
    - HINCRBYFLOAT
    - HKEYS

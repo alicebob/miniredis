@@ -530,3 +530,108 @@ func TestHsetexImmediateExpiration(t *testing.T) {
 		})
 	}
 }
+
+func TestHashGetdel(t *testing.T) {
+	skip(t)
+	testRaw(t, func(c *client) {
+		c.Do("HSET", "h", "a", "1", "b", "2", "c", "3")
+		c.Do("HEXPIRE", "h", "100", "FIELDS", "1", "a")
+		c.Do("HGETDEL", "h", "FIELDS", "2", "a", "nosuch")
+		c.Do("HGETALL", "h")
+		c.Do("HTTL", "h", "FIELDS", "1", "a")
+		c.Do("HGETDEL", "h", "fields", "1", "a")
+		c.Do("HGETDEL", "h", "FIELDS", "2", "b", "b")
+		c.Do("HGETDEL", "h", "FIELDS", "1", "c")
+		c.Do("EXISTS", "h")
+		c.Do("HGETDEL", "nosuch", "FIELDS", "2", "a", "b")
+		c.Do("EXISTS", "nosuch")
+
+		c.Do("SET", "str", "value")
+		c.Error("wrong kind", "HGETDEL", "str", "FIELDS", "1", "a")
+		c.Error("wrong number", "HGETDEL", "h")
+		c.Error("wrong number", "HGETDEL", "h", "FIELDS", "1")
+		c.ErrorTheSame("ERR Mandatory argument FIELDS is missing or not at the right position", "HGETDEL", "h", "FOO", "1", "a")
+		c.ErrorTheSame("ERR Number of fields must be a positive integer", "HGETDEL", "h", "FIELDS", "0", "a")
+		c.ErrorTheSame("ERR Number of fields must be a positive integer", "HGETDEL", "h", "FIELDS", "-1", "a")
+		c.ErrorTheSame("ERR Number of fields must be a positive integer", "HGETDEL", "h", "FIELDS", "x", "a")
+		c.ErrorTheSame("ERR The `numfields` parameter must match the number of arguments", "HGETDEL", "h", "FIELDS", "2", "a")
+		c.ErrorTheSame("ERR The `numfields` parameter must match the number of arguments", "HGETDEL", "h", "FIELDS", "1", "a", "b")
+	})
+
+	t.Run("tx", func(t *testing.T) {
+		testRaw(t, func(c *client) {
+			c.Do("HSET", "h", "a", "1")
+			c.Do("MULTI")
+			c.Do("HGETDEL", "h", "FIELDS", "1", "a")
+			c.Do("EXISTS", "h")
+			c.Do("EXEC")
+		})
+	})
+
+	t.Run("RESP3", func(t *testing.T) {
+		testRESP3(t, func(c *client) {
+			c.Do("HSET", "h", "a", "1")
+			c.Do("HGETDEL", "h", "FIELDS", "2", "a", "nosuch")
+		})
+	})
+}
+
+func TestHashGetex(t *testing.T) {
+	skip(t)
+	testRaw(t, func(c *client) {
+		c.Do("HSET", "h", "a", "1", "b", "2", "c", "3")
+		c.Do("HGETEX", "h", "FIELDS", "2", "a", "nosuch")
+		c.Do("HTTL", "h", "FIELDS", "2", "a", "nosuch")
+
+		c.Do("HGETEX", "h", "EX", "100", "FIELDS", "2", "a", "nosuch")
+		c.Do("HTTL", "h", "FIELDS", "2", "a", "nosuch")
+		c.Do("HGETEX", "h", "PX", "200000", "FIELDS", "1", "b")
+		c.Do("HTTL", "h", "FIELDS", "1", "b")
+		c.Do("HGETEX", "h", "EXAT", "33177117420", "FIELDS", "1", "c")
+		c.Do("HGETEX", "h", "PERSIST", "FIELDS", "2", "a", "c")
+		c.Do("HTTL", "h", "FIELDS", "3", "a", "b", "c")
+		c.Do("HGETEX", "h", "persist", "fields", "1", "a")
+
+		// a deadline in the past deletes the field
+		c.Do("HGETEX", "h", "EXAT", "1", "FIELDS", "1", "a")
+		c.Do("HGETALL", "h")
+		c.Do("HGETEX", "h", "PXAT", "1", "FIELDS", "2", "b", "c")
+		c.Do("EXISTS", "h")
+
+		c.Do("HGETEX", "nosuch", "EX", "10", "FIELDS", "1", "a")
+		c.Do("EXISTS", "nosuch")
+
+		c.Do("HSET", "h", "a", "1")
+		c.Do("SET", "str", "value")
+		c.Error("wrong kind", "HGETEX", "str", "FIELDS", "1", "a")
+		c.Error("wrong number", "HGETEX", "h")
+		c.Error("wrong number", "HGETEX", "h", "FIELDS", "1")
+		c.ErrorTheSame("ERR invalid expire time, must be >= 0", "HGETEX", "h", "EX", "-1", "FIELDS", "1", "a")
+		c.ErrorTheSame("ERR value is not an integer or out of range", "HGETEX", "h", "EX", "x", "FIELDS", "1", "a")
+		c.ErrorTheSame("ERR Mandatory argument FIELDS is missing or not at the right position", "HGETEX", "h", "EX", "10", "PX", "10", "FIELDS", "1", "a")
+		c.ErrorTheSame("ERR Mandatory argument FIELDS is missing or not at the right position", "HGETEX", "h", "PERSIST", "PERSIST", "FIELDS", "1", "a")
+		c.ErrorTheSame("ERR Mandatory argument FIELDS is missing or not at the right position", "HGETEX", "h", "FOO", "FIELDS", "1", "a")
+		c.ErrorTheSame("ERR value is not an integer or out of range", "HGETEX", "h", "EX", "FIELDS", "1", "a")
+		c.ErrorTheSame("ERR Number of fields must be a positive integer", "HGETEX", "h", "FIELDS", "0", "a")
+		c.ErrorTheSame("ERR Number of fields must be a positive integer", "HGETEX", "h", "FIELDS", "x", "a")
+		c.ErrorTheSame("ERR The `numfields` parameter must match the number of arguments", "HGETEX", "h", "FIELDS", "2", "a")
+		c.Do("HTTL", "h", "FIELDS", "1", "a")
+
+		// EX 0 expires the field right away
+		c.Do("HSET", "h", "b", "2")
+		c.Do("HGETEX", "h", "EX", "0", "FIELDS", "1", "a")
+		c.Do("HGETALL", "h")
+		c.Do("HGETEX", "h", "PX", "0", "FIELDS", "1", "b")
+		c.Do("EXISTS", "h")
+	})
+
+	t.Run("tx", func(t *testing.T) {
+		testRaw(t, func(c *client) {
+			c.Do("HSET", "h", "a", "1")
+			c.Do("MULTI")
+			c.Do("HGETEX", "h", "EX", "100", "FIELDS", "1", "a")
+			c.Do("HTTL", "h", "FIELDS", "1", "a")
+			c.Do("EXEC")
+		})
+	})
+}

@@ -2105,3 +2105,69 @@ func TestDirectHashFieldTTL(t *testing.T) {
 		equals(t, 5*time.Second, db.HTTL("h7", "f1"))
 	})
 }
+
+func TestHashGetdel(t *testing.T) {
+	s, c := runWithClient(t)
+
+	s.HSet("h", "a", "1", "b", "2")
+	must1(t, c, "HSETEX", "h", "EX", "100", "FIELDS", "1", "c", "3")
+	mustDo(t, c, "HGETDEL", "h", "FIELDS", "3", "a", "nosuch", "c",
+		proto.Array(proto.String("1"), proto.Nil, proto.String("3")),
+	)
+	keys, err := s.HKeys("h")
+	ok(t, err)
+	equals(t, []string{"b"}, keys)
+	mustDo(t, c, "HTTL", "h", "FIELDS", "1", "c", proto.Ints(-2))
+	mustDo(t, c, "HGETDEL", "h", "FIELDS", "2", "b", "b", proto.Array(proto.String("2"), proto.Nil))
+	assert(t, !s.Exists("h"), "the hash is gone")
+	mustDo(t, c, "HGETDEL", "h", "FIELDS", "1", "a", proto.Array(proto.Nil))
+
+	t.Run("errors", func(t *testing.T) {
+		s.Set("str", "value")
+		mustDo(t, c, "HGETDEL", "str", "FIELDS", "1", "a", proto.Error(msgWrongType))
+		mustDo(t, c, "HGETDEL", "h", "FIELDS", "1", proto.Error(errWrongNumber("hgetdel")))
+		mustDo(t, c, "HGETDEL", "h", "FOO", "1", "a", proto.Error("ERR Mandatory argument FIELDS is missing or not at the right position"))
+		mustDo(t, c, "HGETDEL", "h", "FIELDS", "x", "a", proto.Error(msgNumFieldsPositive))
+		mustDo(t, c, "HGETDEL", "h", "FIELDS", "0", "a", proto.Error(msgNumFieldsPositive))
+		mustDo(t, c, "HGETDEL", "h", "FIELDS", "2", "a", proto.Error(msgNumFieldsParameter))
+	})
+}
+
+func TestHashGetex(t *testing.T) {
+	s, c := runWithClient(t)
+
+	s.HSet("h", "a", "1", "b", "2", "c", "3")
+	mustDo(t, c, "HGETEX", "h", "EX", "100", "FIELDS", "2", "a", "nosuch",
+		proto.Array(proto.String("1"), proto.Nil),
+	)
+	mustDo(t, c, "HTTL", "h", "FIELDS", "1", "a", proto.Ints(100))
+	mustDo(t, c, "HGETEX", "h", "PX", "5000", "FIELDS", "1", "b", proto.Array(proto.String("2")))
+	mustDo(t, c, "HTTL", "h", "FIELDS", "1", "b", proto.Ints(5))
+	mustDo(t, c, "HGETEX", "h", "PERSIST", "FIELDS", "1", "a", proto.Array(proto.String("1")))
+	mustDo(t, c, "HTTL", "h", "FIELDS", "1", "a", proto.Ints(-1))
+	mustDo(t, c, "HGETEX", "h", "FIELDS", "1", "b", proto.Array(proto.String("2")))
+	mustDo(t, c, "HTTL", "h", "FIELDS", "1", "b", proto.Ints(5))
+
+	// expires
+	s.FastForward(5 * time.Second)
+	mustDo(t, c, "HGETEX", "h", "FIELDS", "1", "b", proto.Array(proto.Nil))
+
+	// right away
+	mustDo(t, c, "HGETEX", "h", "EX", "0", "FIELDS", "1", "a", proto.Array(proto.String("1")))
+	mustDo(t, c, "HGETEX", "h", "EXAT", "1", "FIELDS", "1", "c", proto.Array(proto.String("3")))
+	assert(t, !s.Exists("h"), "the hash is gone")
+
+	t.Run("errors", func(t *testing.T) {
+		s.HSet("h", "a", "1")
+		s.Set("str", "value")
+		mustDo(t, c, "HGETEX", "str", "FIELDS", "1", "a", proto.Error(msgWrongType))
+		mustDo(t, c, "HGETEX", "h", "FIELDS", "1", proto.Error(errWrongNumber("hgetex")))
+		mustDo(t, c, "HGETEX", "h", "EX", "-1", "FIELDS", "1", "a", proto.Error("ERR invalid expire time, must be >= 0"))
+		mustDo(t, c, "HGETEX", "h", "EX", "x", "FIELDS", "1", "a", proto.Error(msgInvalidInt))
+		mustDo(t, c, "HGETEX", "h", "EX", "1", "PERSIST", "FIELDS", "1", "a", proto.Error("ERR Mandatory argument FIELDS is missing or not at the right position"))
+		mustDo(t, c, "HGETEX", "h", "FOO", "FIELDS", "1", "a", proto.Error("ERR Mandatory argument FIELDS is missing or not at the right position"))
+		mustDo(t, c, "HGETEX", "h", "FIELDS", "0", "a", proto.Error(msgNumFieldsPositive))
+		mustDo(t, c, "HGETEX", "h", "FIELDS", "2", "a", proto.Error(msgNumFieldsParameter))
+		mustDo(t, c, "HTTL", "h", "FIELDS", "1", "a", proto.Ints(-1))
+	})
+}
