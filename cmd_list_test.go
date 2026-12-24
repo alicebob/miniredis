@@ -2029,3 +2029,47 @@ func TestBlmove(t *testing.T) {
 		)
 	})
 }
+
+// Integers which Redis doesn't accept, although strconv does.
+func TestNonCanonicalInts(t *testing.T) {
+	s, c := runWithClient(t)
+
+	s.Push("l", "a", "b", "c")
+	for _, n := range []string{"+1", "01", "-0", " 1", "1 ", "0x1", "1_0", ""} {
+		mustDo(t, c, "LTRIM", "l", "0", n, proto.Error(msgInvalidInt))
+		mustDo(t, c, "LRANGE", "l", "0", n, proto.Error(msgInvalidInt))
+		mustDo(t, c, "LINDEX", "l", n, proto.Error(msgInvalidInt))
+		mustDo(t, c, "LSET", "l", n, "x", proto.Error(msgInvalidInt))
+		mustDo(t, c, "LREM", "l", n, "a", proto.Error(msgInvalidInt))
+		mustDo(t, c, "INCRBY", "counter", n, proto.Error(msgInvalidInt))
+		mustDo(t, c, "ZRANGE", "z", "0", n, proto.Error(msgInvalidInt))
+	}
+	// nothing changed
+	s.CheckList(t, "l", "a", "b", "c")
+	assert(t, !s.Exists("counter"), "counter was not created")
+
+	// still fine
+	mustDo(t, c, "LRANGE", "l", "-1", "0", proto.Strings())
+	mustDo(t, c, "LINDEX", "l", "-1", proto.String("c"))
+	mustDo(t, c, "LRANGE", "l", "0", "9223372036854775808", proto.Error(msgInvalidInt))
+}
+
+func TestParseInt64(t *testing.T) {
+	for s, want := range map[string]int64{
+		"0":                    0,
+		"1":                    1,
+		"-1":                   -1,
+		"10":                   10,
+		"9223372036854775807":  9223372036854775807,
+		"-9223372036854775808": -9223372036854775808,
+	} {
+		n, err := parseInt64(s)
+		ok(t, err)
+		equals(t, want, n)
+	}
+	for _, s := range []string{"", "-", "+", "+1", "01", "-0", "-01", "00", " 1", "1 ", "0x10", "1_0", "1.0", "9223372036854775808", "-9223372036854775809", "x"} {
+		if _, err := parseInt64(s); err == nil {
+			t.Errorf("parseInt64(%q) is not an error", s)
+		}
+	}
+}

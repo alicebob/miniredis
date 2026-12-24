@@ -369,7 +369,7 @@ func (m *Miniredis) cmdZdiffstore(c *server.Peer, cmd string, args []string) {
 // parseZdiffKeys parses the "numkeys key [key ...]" arguments of ZDIFF and
 // ZDIFFSTORE. It returns the keys and the remaining arguments.
 func parseZdiffKeys(c *server.Peer, cmd string, args []string) ([]string, []string, bool) {
-	numKeys, err := strconv.Atoi(args[0])
+	numKeys, err := parseInt(args[0])
 	if err != nil {
 		setDirty(c)
 		c.WriteError(msgInvalidInt)
@@ -491,7 +491,7 @@ func (m *Miniredis) makeCmdZinter(store bool) func(c *server.Peer, cmd string, a
 			opts.Destination = args[0]
 			args = args[1:]
 		}
-		numKeys, err := strconv.Atoi(args[0])
+		numKeys, err := parseInt(args[0])
 		if err != nil {
 			setDirty(c)
 			c.WriteError(msgInvalidInt)
@@ -653,7 +653,7 @@ func (m *Miniredis) cmdZintercard(c *server.Peer, cmd string, args []string) {
 		return
 	}
 
-	numKeys, err := strconv.Atoi(args[0])
+	numKeys, err := parseInt(args[0])
 	if err != nil {
 		setDirty(c)
 		c.WriteError(msgInvalidInt)
@@ -680,7 +680,7 @@ func (m *Miniredis) cmdZintercard(c *server.Peer, cmd string, args []string) {
 			c.WriteError(msgSyntaxError)
 			return
 		}
-		l, err := strconv.Atoi(args[1])
+		l, err := parseInt(args[1])
 		if err != nil || l < 0 {
 			setDirty(c)
 			c.WriteError(msgLimitIsNegative)
@@ -1407,7 +1407,7 @@ func (m *Miniredis) cmdZunion(c *server.Peer, cmd string, args []string) {
 		return
 	}
 
-	numKeys, err := strconv.Atoi(args[0])
+	numKeys, err := parseInt(args[0])
 	if err != nil {
 		setDirty(c)
 		c.WriteError(msgInvalidInt)
@@ -1479,7 +1479,7 @@ func (m *Miniredis) cmdZunionstore(c *server.Peer, cmd string, args []string) {
 	}
 
 	destination := args[0]
-	numKeys, err := strconv.Atoi(args[1])
+	numKeys, err := parseInt(args[1])
 	if err != nil {
 		setDirty(c)
 		c.WriteError(msgInvalidInt)
@@ -1653,7 +1653,7 @@ func (m *Miniredis) cmdZscan(c *server.Peer, cmd string, args []string) {
 				c.WriteError(msgSyntaxError)
 				return
 			}
-			count, err := strconv.Atoi(args[1])
+			count, err := parseInt(args[1])
 			if err != nil {
 				setDirty(c)
 				c.WriteError(msgInvalidInt)
@@ -1743,7 +1743,7 @@ func (m *Miniredis) cmdZpopmax(reverse bool) server.Cmd {
 		withCount := false
 		var err error
 		if len(args) > 1 {
-			count, err = strconv.Atoi(args[1])
+			count, err = parseInt(args[1])
 			if err != nil || count < 0 {
 				setDirty(c)
 				c.WriteError(msgInvalidRange)
@@ -1821,7 +1821,7 @@ func (m *Miniredis) cmdZmpop(c *server.Peer, cmd string, args []string) {
 }
 
 func parseZmpop(c *server.Peer, args []string) ([]string, bool, int, bool) {
-	numkeys, err := strconv.Atoi(args[0])
+	numkeys, err := parseInt(args[0])
 	if err != nil || numkeys < 1 {
 		setDirty(c)
 		c.WriteError("ERR numkeys should be greater than 0")
@@ -1855,7 +1855,7 @@ func parseZmpop(c *server.Peer, args []string) ([]string, bool, int, bool) {
 			c.WriteError(msgSyntaxError)
 			return nil, false, 0, false
 		}
-		count, err = strconv.Atoi(args[1])
+		count, err = parseInt(args[1])
 		if err != nil || count < 1 {
 			setDirty(c)
 			c.WriteError("ERR count should be greater than 0")
@@ -2115,8 +2115,8 @@ type optsRange struct {
 }
 
 func runRange(m *Miniredis, c *server.Peer, cctx *connCtx, opts optsRange) {
-	min, minErr := strconv.Atoi(opts.Min)
-	max, maxErr := strconv.Atoi(opts.Max)
+	min, minErr := parseInt(opts.Min)
+	max, maxErr := parseInt(opts.Max)
 	if minErr != nil || maxErr != nil {
 		c.WriteError(msgInvalidInt)
 		return
@@ -2170,12 +2170,12 @@ func runRangeByScore(m *Miniredis, c *server.Peer, cctx *connCtx, opts optsRange
 	var limitOffset, limitCount int
 	var err error
 	if opts.WithLimit {
-		limitOffset, err = strconv.Atoi(opts.Offset)
+		limitOffset, err = parseInt(opts.Offset)
 		if err != nil {
 			c.WriteError(msgInvalidInt)
 			return
 		}
-		limitCount, err = strconv.Atoi(opts.Count)
+		limitCount, err = parseInt(opts.Count)
 		if err != nil {
 			c.WriteError(msgInvalidInt)
 			return
@@ -2260,12 +2260,12 @@ func runRangeByLex(m *Miniredis, c *server.Peer, cctx *connCtx, opts optsRangeBy
 	var limitOffset, limitCount int
 	var err error
 	if opts.WithLimit {
-		limitOffset, err = strconv.Atoi(opts.Offset)
+		limitOffset, err = parseInt(opts.Offset)
 		if err != nil {
 			c.WriteError(msgInvalidInt)
 			return
 		}
-		limitCount, err = strconv.Atoi(opts.Count)
+		limitCount, err = parseInt(opts.Count)
 		if err != nil {
 			c.WriteError(msgInvalidInt)
 			return

@@ -115,8 +115,8 @@ func (m *Miniredis) cmdLindex(c *server.Peer, cmd string, args []string) {
 
 	key, offsets := args[0], args[1]
 
-	offset, err := strconv.Atoi(offsets)
-	if err != nil || offsets == "-0" {
+	offset, err := parseInt(offsets)
+	if err != nil {
 		setDirty(c)
 		c.WriteError(msgInvalidInt)
 		return
@@ -394,7 +394,7 @@ func (m *Miniredis) cmdLmpop(c *server.Peer, cmd string, args []string) {
 }
 
 func parseLmpop(c *server.Peer, args []string) ([]string, leftright, int, bool) {
-	numkeys, err := strconv.Atoi(args[0])
+	numkeys, err := parseInt(args[0])
 	if err != nil || numkeys < 1 {
 		setDirty(c)
 		c.WriteError("ERR numkeys should be greater than 0")
@@ -429,7 +429,7 @@ func parseLmpop(c *server.Peer, args []string) ([]string, leftright, int, bool) 
 			c.WriteError(msgSyntaxError)
 			return nil, left, 0, false
 		}
-		count, err = strconv.Atoi(args[1])
+		count, err = parseInt(args[1])
 		if err != nil || count < 1 {
 			setDirty(c)
 			c.WriteError("ERR count should be greater than 0")

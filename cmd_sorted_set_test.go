@@ -3185,7 +3185,7 @@ func TestSortedSetRandmember(t *testing.T) {
 
 		mustDo(t, c,
 			"ZRANDMEMBER", "z", "-0",
-			proto.Strings(),
+			proto.Error(msgInvalidInt),
 		)
 
 		mustDo(t, c,
