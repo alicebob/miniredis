@@ -1396,6 +1396,17 @@ func (m *Miniredis) cmdXtrim(c *server.Peer, cmd string, args []string) {
 		args = args[1:]
 	}
 
+	if len(args) == 0 {
+		withTx(m, c, func(c *server.Peer, _ *connCtx) {
+			if opts.strategy == "MINID" {
+				c.WriteError("ERR Invalid stream ID specified as stream command argument")
+			} else {
+				c.WriteError(msgXtrimInvalidMaxLen)
+			}
+		})
+		return
+	}
+
 	switch opts.strategy {
 	case "MAXLEN":
 		maxLen, err := strconv.Atoi(args[0])
