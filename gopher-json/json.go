@@ -3,6 +3,7 @@ package json
 import (
 	"encoding/json"
 	"errors"
+	"math"
 
 	"github.com/yuin/gopher-lua"
 )
@@ -65,7 +66,7 @@ func apiEncode(L *lua.LState) int {
 var (
 	errNested      = errors.New("cannot encode recursively nested tables to JSON")
 	errSparseArray = errors.New("cannot encode sparse array")
-	errInvalidKeys = errors.New("cannot encode mixed or invalid key types")
+	errInvalidKeys = errors.New("cannot encode invalid key types")
 )
 
 type invalidTypeError lua.LValueType
@@ -102,47 +103,53 @@ func (j jsonValue) MarshalJSON() (data []byte, err error) {
 			return nil, errNested
 		}
 		j.visited[converted] = true
+		defer delete(j.visited, converted)
 
-		key, value := converted.Next(lua.LNil)
-
-		switch key.Type() {
-		case lua.LTNil: // empty table
-			data = []byte(`[]`)
-		case lua.LTNumber:
-			arr := make([]jsonValue, 0, converted.Len())
-			expectedKey := lua.LNumber(1)
-			for key != lua.LNil {
-				if key.Type() != lua.LTNumber {
-					err = errInvalidKeys
-					return
-				}
-				if expectedKey != key {
-					err = errSparseArray
-					return
-				}
-				arr = append(arr, jsonValue{value, j.visited})
-				expectedKey++
-				key, value = converted.Next(key)
-			}
-			data, err = json.Marshal(arr)
-		case lua.LTString:
-			obj := make(map[string]jsonValue)
-			for key != lua.LNil {
-				if key.Type() != lua.LTString {
-					err = errInvalidKeys
-					return
-				}
-				obj[key.String()] = jsonValue{value, j.visited}
-				key, value = converted.Next(key)
-			}
-			data, err = json.Marshal(obj)
-		default:
-			err = errInvalidKeys
+		n, err := arrayLen(converted)
+		if err != nil {
+			return nil, err
 		}
+		if n > 0 {
+			arr := make([]jsonValue, n)
+			for i := range arr {
+				arr[i] = jsonValue{converted.RawGetInt(i + 1), j.visited}
+			}
+			return json.Marshal(arr)
+		}
+
+		obj := make(map[string]jsonValue)
+		for key, value := converted.Next(lua.LNil); key != lua.LNil; key, value = converted.Next(key) {
+			if key.Type() != lua.LTString && key.Type() != lua.LTNumber {
+				return nil, errInvalidKeys
+			}
+			obj[key.String()] = jsonValue{value, j.visited}
+		}
+		return json.Marshal(obj)
 	default:
 		err = invalidTypeError(j.LValue.Type())
 	}
 	return
+}
+
+// arrayLen is the length of the array if the table is one, and 0 if it's an
+// object. These are the rules of the cjson in Redis: an array only has indexes
+// as keys, it can have some holes, and an empty table is an object.
+func arrayLen(t *lua.LTable) (int, error) {
+	var last, count lua.LNumber
+	for key, _ := t.Next(lua.LNil); key != lua.LNil; key, _ = t.Next(key) {
+		n, ok := key.(lua.LNumber)
+		if !ok || n < 1 || n != lua.LNumber(math.Floor(float64(n))) {
+			return 0, nil
+		}
+		if n > last {
+			last = n
+		}
+		count++
+	}
+	if last > 10 && last > count*2 {
+		return 0, errSparseArray
+	}
+	return int(last), nil
 }
 
 // Decode converts the JSON encoded data to Lua values.
