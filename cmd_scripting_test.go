@@ -207,6 +207,32 @@ func TestScript(t *testing.T) {
 		)
 	})
 
+	t.Run("CJSON tables", func(t *testing.T) {
+		for table, want := range map[string]string{
+			`{}`:                            `{}`,
+			`{items={}}`:                    `{"items":{}}`,
+			`{1, 2, 3}`:                     `[1,2,3]`,
+			`{1, nil, 3}`:                   `[1,null,3]`,
+			`{[3]="x"}`:                     `[null,null,"x"]`,
+			`{[0]="x"}`:                     `{"0":"x"}`,
+			`{[1.5]="x"}`:                   `{"1.5":"x"}`,
+			`{"a", "b", n=2}`:               `{"1":"a","2":"b","n":2}`,
+			`{[1]=1, [2]=4, [3]=9, [-1]=1}`: `{"-1":1,"1":1,"2":4,"3":9}`,
+			`cjson.decode('{"items":[]}')`:  `{"items":{}}`,
+		} {
+			mustDo(t, c,
+				"EVAL", `return cjson.encode(`+table+`)`, "0",
+				proto.String(want),
+			)
+		}
+
+		// using a table twice is not recursion
+		mustDo(t, c,
+			"EVAL", `local t = {1} return cjson.encode({t, {t}})`, "0",
+			proto.String(`[[1],[[1]]]`),
+		)
+	})
+
 	t.Run("os.", func(t *testing.T) {
 		mustDo(t, c,
 			"EVAL", `return os.clock()`, "0",

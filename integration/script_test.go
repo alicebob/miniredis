@@ -250,6 +250,31 @@ func TestLua(t *testing.T) {
 			"bad argument #1 to ",
 			"EVAL", `return cjson.decode(1, 2)`, "0",
 		)
+
+		// tables
+		for _, table := range []string{
+			`{}`,
+			`{items={}}`,
+			`{{}, {}}`,
+			`{1, 2, 3}`,
+			`{1, nil, 3}`,
+			`{nil, 2}`,
+			`{[3]="x"}`,
+			`{[10]="x"}`,
+			`{[1]=1, [2]=2, [3]=3, [8]=8, [9]=9, [12]=12}`,
+			`{[0]="x"}`,
+			`{[-1]="x"}`,
+			`{[1.5]="x"}`,
+			`{["1"]="x"}`,
+			`cjson.decode('{"items":[]}')`,
+			`redis.call("LRANGE", "nosuch", 0, -1)`,
+		} {
+			c.Do("EVAL", `return cjson.encode(`+table+`)`, "0")
+		}
+		c.Do("EVAL", `local t = {1} return cjson.encode({t, {t}})`, "0")
+		// the order of the keys is random
+		c.Do("EVAL", `local t = cjson.decode(cjson.encode({"a", "b", n=2})) return {t["1"], t["2"], t["n"]}`, "0")
+		c.Do("EVAL", `local t = cjson.decode(cjson.encode({[1]=1, [2]=4, [-1]=1})) return {t["1"], t["2"], t["-1"]}`, "0")
 	})
 
 	// selected DB gets passed on to lua
