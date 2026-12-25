@@ -1960,3 +1960,196 @@ func TestStringCountersRejectNoncanonicalValues(t *testing.T) {
 		s.CheckGet(t, "counter", value)
 	}
 }
+
+func TestBitfield(t *testing.T) {
+	t.Run("basic", func(t *testing.T) {
+		s, c := runWithClient(t)
+
+		// Examples from the Redis documentation.
+		mustDo(t, c, "BITFIELD", "mykey", "INCRBY", "i5", "100", "1", "GET", "u4", "0",
+			proto.Array(proto.Int(1), proto.Int(0)))
+		for _, want := range [][2]int{{1, 1}, {2, 2}, {3, 3}, {0, 3}} {
+			mustDo(t, c, "BITFIELD", "counters", "INCRBY", "u2", "100", "1", "OVERFLOW", "SAT", "INCRBY", "u2", "102", "1",
+				proto.Array(proto.Int(want[0]), proto.Int(want[1])))
+		}
+		mustDo(t, c, "BITFIELD", "counters", "OVERFLOW", "FAIL", "INCRBY", "u2", "102", "1",
+			proto.Array(proto.Nil))
+
+		// SET returns the old value.
+		mustDo(t, c, "BITFIELD", "byte", "SET", "u8", "0", "255", "GET", "u8", "0", "GET", "i8", "0",
+			proto.Array(proto.Int(0), proto.Int(255), proto.Int(-1)))
+		s.CheckGet(t, "byte", "\xff")
+		mustDo(t, c, "BITFIELD", "byte", "SET", "i8", "0", "65",
+			proto.Array(proto.Int(-1)))
+		s.CheckGet(t, "byte", "A")
+
+		// Fields are big-endian and can cross byte boundaries.
+		s.Set("be", "\x01\x02")
+		mustDo(t, c, "BITFIELD", "be", "GET", "u16", "0", "GET", "u4", "4", "GET", "u12", "4", "GET", "i3", "13", "GET", "u8", "100",
+			proto.Array(proto.Int(258), proto.Int(1), proto.Int(258), proto.Int(2), proto.Int(0)))
+
+		// "#n" offsets are multiplied by the type width.
+		mustDo(t, c, "BITFIELD", "hash", "SET", "u8", "#1", "65", "SET", "i4", "#1", "-1",
+			proto.Array(proto.Int(0), proto.Int(0)))
+		s.CheckGet(t, "hash", "\x0fA")
+
+		// No operations.
+		mustDo(t, c, "BITFIELD", "nosuch", proto.Array())
+		mustDo(t, c, "BITFIELD", "nosuch", "OVERFLOW", "SAT", proto.Array())
+		equals(t, false, s.Exists("nosuch"))
+
+		// GET doesn't create the key.
+		mustDo(t, c, "BITFIELD", "nosuch", "GET", "i64", "1000", proto.Array(proto.Int(0)))
+		equals(t, false, s.Exists("nosuch"))
+
+		// Subcommands are case insensitive.
+		mustDo(t, c, "BITFIELD", "lower", "overflow", "sat", "incrby", "u3", "0", "100",
+			proto.Array(proto.Int(7)))
+	})
+
+	t.Run("overflow", func(t *testing.T) {
+		_, c := runWithClient(t)
+
+		mustDo(t, c, "BITFIELD", "s", "SET", "i8", "0", "127", "INCRBY", "i8", "0", "1",
+			proto.Array(proto.Int(0), proto.Int(-128)))
+		mustDo(t, c, "BITFIELD", "s", "OVERFLOW", "SAT", "INCRBY", "i8", "0", "-1000", "INCRBY", "i8", "0", "1000",
+			proto.Array(proto.Int(-128), proto.Int(127)))
+		mustDo(t, c, "BITFIELD", "s", "OVERFLOW", "FAIL", "INCRBY", "i8", "0", "1", "GET", "i8", "0",
+			proto.Array(proto.Nil, proto.Int(127)))
+		mustDo(t, c, "BITFIELD", "s", "SET", "i8", "0", "200", "GET", "i8", "0",
+			proto.Array(proto.Int(127), proto.Int(-56)))
+
+		mustDo(t, c, "BITFIELD", "u", "SET", "u8", "0", "256", "GET", "u8", "0",
+			proto.Array(proto.Int(0), proto.Int(0)))
+		mustDo(t, c, "BITFIELD", "u", "SET", "u8", "0", "-1",
+			proto.Array(proto.Int(0)))
+		mustDo(t, c, "BITFIELD", "u", "OVERFLOW", "SAT", "SET", "u8", "0", "300", "SET", "u8", "8", "-5",
+			proto.Array(proto.Int(255), proto.Int(0)))
+		mustDo(t, c, "BITFIELD", "u", "OVERFLOW", "FAIL", "SET", "u8", "0", "256", "GET", "u8", "0", "GET", "u8", "8",
+			proto.Array(proto.Nil, proto.Int(255), proto.Int(255)))
+		mustDo(t, c, "BITFIELD", "u", "OVERFLOW", "SAT", "INCRBY", "u8", "0", "-1000",
+			proto.Array(proto.Int(0)))
+
+		// The widest types.
+		mustDo(t, c, "BITFIELD", "w", "SET", "i64", "0", "9223372036854775807", "INCRBY", "i64", "0", "1",
+			proto.Array(proto.Int(0), proto.Int64(math.MinInt64)))
+		mustDo(t, c, "BITFIELD", "w", "OVERFLOW", "SAT", "INCRBY", "i64", "0", "-1", "INCRBY", "i64", "0", "9223372036854775807", "INCRBY", "i64", "0", "9223372036854775807", "INCRBY", "i64", "0", "9223372036854775807",
+			proto.Array(proto.Int64(math.MinInt64), proto.Int(-1), proto.Int64(math.MaxInt64-1), proto.Int64(math.MaxInt64)))
+		mustDo(t, c, "BITFIELD", "w2", "SET", "u63", "1", "9223372036854775807", "INCRBY", "u63", "1", "1",
+			proto.Array(proto.Int(0), proto.Int(0)))
+		mustDo(t, c, "BITFIELD", "w2", "OVERFLOW", "SAT", "INCRBY", "u63", "1", "-1", "INCRBY", "u1", "0", "5",
+			proto.Array(proto.Int(0), proto.Int(1)))
+	})
+
+	t.Run("growing", func(t *testing.T) {
+		s, c := runWithClient(t)
+
+		mustDo(t, c, "BITFIELD", "grow", "SET", "u4", "20", "15", proto.Array(proto.Int(0)))
+		s.CheckGet(t, "grow", "\x00\x00\x0f")
+
+		// The string grows to the highest write offset, even if OVERFLOW
+		// FAIL skips the write.
+		mustDo(t, c, "BITFIELD", "fail", "OVERFLOW", "FAIL", "SET", "u2", "8", "5", proto.Array(proto.Nil))
+		s.CheckGet(t, "fail", "\x00\x00")
+
+		// Keeps the TTL.
+		s.Set("ttl", "a")
+		s.SetTTL("ttl", time.Minute)
+		mustDo(t, c, "BITFIELD", "ttl", "SET", "u8", "8", "98", proto.Array(proto.Int(0)))
+		s.CheckGet(t, "ttl", "ab")
+		equals(t, time.Minute, s.TTL("ttl"))
+	})
+
+	t.Run("readonly", func(t *testing.T) {
+		s, c := runWithClient(t)
+
+		s.Set("ro", "A")
+		mustDo(t, c, "BITFIELD_RO", "ro", "GET", "u8", "0", "GET", "u4", "#1",
+			proto.Array(proto.Int(65), proto.Int(1)))
+		mustDo(t, c, "BITFIELD_RO", "ro", proto.Array())
+		mustDo(t, c, "BITFIELD_RO", "ro", "GET", "u8", "0", "SET", "u8", "0", "1",
+			proto.Error(msgBitfieldRO))
+		mustDo(t, c, "BITFIELD_RO", "new", "INCRBY", "u8", "0", "1",
+			proto.Error(msgBitfieldRO))
+		equals(t, false, s.Exists("new"))
+		s.CheckGet(t, "ro", "A")
+
+		mustDo(t, c, "EVAL_RO", `return redis.call("BITFIELD_RO", KEYS[1], "GET", "u8", "0")`, "1", "ro",
+			proto.Array(proto.Int(65)))
+		mustDo(t, c, "EVAL", `return redis.call("BITFIELD", KEYS[1], "INCRBY", "u8", "0", "1")`, "1", "ro",
+			proto.Array(proto.Int(66)))
+	})
+
+	t.Run("errors", func(t *testing.T) {
+		s, c := runWithClient(t)
+
+		mustDo(t, c, "BITFIELD", proto.Error(errWrongNumber("bitfield")))
+		mustDo(t, c, "BITFIELD_RO", proto.Error(errWrongNumber("bitfield_ro")))
+
+		for _, args := range [][]string{
+			{"GET", "u64", "0"},
+			{"GET", "i65", "0"},
+			{"GET", "i0", "0"},
+			{"GET", "u", "0"},
+			{"GET", "x8", "0"},
+			{"GET", "I8", "0"},
+			{"GET", "u-1", "0"},
+			{"GET", "u+8", "0"},
+			{"GET", "u08", "0"},
+			{"SET", "u64", "0", "1"},
+		} {
+			mustDo(t, c, append([]string{"BITFIELD", "k"}, append(args, proto.Error(msgBitfieldType))...)...)
+		}
+		for _, offset := range []string{"-1", "abc", "#-1", "#", "+1", "01", "-0", " 1", "4294967296", "#536870912"} {
+			mustDo(t, c, "BITFIELD", "k", "GET", "u8", offset, proto.Error(msgBitOffset))
+		}
+		mustDo(t, c, "BITFIELD", "k", "OVERFLOW", "FOO", proto.Error(msgBitfieldOverflow))
+		for _, args := range [][]string{
+			{"FOO"},
+			{"GET", "u8"},
+			{"SET", "u8", "0"},
+			{"INCRBY", "u8", "0"},
+			{"OVERFLOW"},
+			{"GET", "u8", "0", "EXTRA"},
+		} {
+			mustDo(t, c, append([]string{"BITFIELD", "k"}, append(args, proto.Error(msgSyntaxError))...)...)
+		}
+		for _, value := range []string{"abc", "+1", "01", "-0", "1.0", ""} {
+			mustDo(t, c, "BITFIELD", "k", "SET", "u8", "0", value, proto.Error(msgInvalidInt))
+		}
+		mustDo(t, c, "BITFIELD", "k", "INCRBY", "u8", "0", "9223372036854775808", proto.Error(msgInvalidInt))
+
+		// An error anywhere means nothing runs.
+		mustDo(t, c, "BITFIELD", "k", "SET", "u8", "0", "1", "GET", "u64", "0", proto.Error(msgBitfieldType))
+		equals(t, false, s.Exists("k"))
+
+		s.Lpush("list", "x")
+		mustDo(t, c, "BITFIELD", "list", "GET", "u8", "0", proto.Error(msgWrongType))
+		mustDo(t, c, "BITFIELD", "list", "SET", "u8", "0", "1", proto.Error(msgWrongType))
+		mustDo(t, c, "BITFIELD", "list", proto.Error(msgWrongType))
+		mustDo(t, c, "BITFIELD_RO", "list", "GET", "u8", "0", proto.Error(msgWrongType))
+		mustDo(t, c, "BITFIELD_RO", "list", "SET", "u8", "0", "1", proto.Error(msgBitfieldRO))
+	})
+
+	t.Run("tx", func(t *testing.T) {
+		s, c := runWithClient(t)
+
+		mustOK(t, c, "MULTI")
+		mustDo(t, c, "BITFIELD", "k", "SET", "u8", "0", "65", proto.Inline("QUEUED"))
+		mustDo(t, c, "BITFIELD", "k", "GET", "u64", "0", proto.Inline("QUEUED"))
+		mustDo(t, c, "BITFIELD_RO", "k", "GET", "u8", "0", proto.Inline("QUEUED"))
+		mustDo(t, c, "EXEC", proto.Array(
+			proto.Array(proto.Int(0)),
+			proto.Error(msgBitfieldType),
+			proto.Array(proto.Int(65)),
+		))
+		s.CheckGet(t, "k", "A")
+	})
+
+	t.Run("resp3", func(t *testing.T) {
+		_, c := runWithClient(t)
+		useRESP3(t, c)
+		mustDo(t, c, "BITFIELD", "k", "OVERFLOW", "FAIL", "SET", "u1", "0", "2", "GET", "u1", "0",
+			proto.Array(proto.NilResp3, proto.Int(0)))
+	})
+}
