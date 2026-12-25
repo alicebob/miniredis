@@ -604,7 +604,7 @@ func (m *Miniredis) cmdXinfoGroups(c *server.Peer, args []string) {
 			c.WriteBulk("entries-read")
 			c.WriteNull()
 			c.WriteBulk("lag")
-			c.WriteInt(len(g.stream.entries))
+			c.WriteInt(len(g.stream.after(g.lastID)))
 		}
 	})
 }
