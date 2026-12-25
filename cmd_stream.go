@@ -1396,6 +1396,17 @@ func (m *Miniredis) cmdXtrim(c *server.Peer, cmd string, args []string) {
 		args = args[1:]
 	}
 
+	if len(args) == 0 {
+		withTx(m, c, func(c *server.Peer, _ *connCtx) {
+			if opts.strategy == "MINID" {
+				c.WriteError("ERR Invalid stream ID specified as stream command argument")
+			} else {
+				c.WriteError(msgXtrimInvalidMaxLen)
+			}
+		})
+		return
+	}
+
 	switch opts.strategy {
 	case "MAXLEN":
 		maxLen, err := strconv.Atoi(args[0])
@@ -1440,6 +1451,14 @@ func (m *Miniredis) cmdXtrim(c *server.Peer, cmd string, args []string) {
 	}
 
 	withTx(m, c, func(c *server.Peer, ctx *connCtx) {
+		if opts.strategy == "MINID" {
+			// Redis validates the ID at execution time, even for a missing stream.
+			if _, err := parseStreamID(opts.threshold); err != nil {
+				c.WriteError(err.Error())
+				return
+			}
+		}
+
 		db := m.db(ctx.selectedDB)
 		s, err := db.stream(opts.stream)
 		if err != nil {
