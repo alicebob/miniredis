@@ -517,13 +517,13 @@ func TestStreamGroup(t *testing.T) {
 			c.Error("to exist", "XGROUP", "CREATE", "planets", "processing", "$")
 			c.Do("XADD", "planets", "123-500", "foo", "bar")
 			c.Do("XGROUP", "CREATE", "planets", "processing", "$")
-			c.DoLoosely("XINFO", "GROUPS", "planets") // lag is wrong
+			c.Do("XINFO", "GROUPS", "planets")
 			c.Error("already exist", "XGROUP", "CREATE", "planets", "processing", "$")
 			c.Error("to exist", "XGROUP", "DESTROY", "foo", "bar")
 			c.Do("XGROUP", "DESTROY", "planets", "bar")
 			c.Error("No such consumer group", "XGROUP", "DELCONSUMER", "planets", "foo", "bar")
 			c.Do("XGROUP", "CREATECONSUMER", "planets", "processing", "alice")
-			c.DoLoosely("XINFO", "GROUPS", "planets") // lag is wrong
+			c.Do("XINFO", "GROUPS", "planets")
 			c.Do("XGROUP", "DELCONSUMER", "planets", "processing", "foo")
 			c.Do("XGROUP", "DELCONSUMER", "planets", "processing", "alice")
 			c.Do("XINFO", "CONSUMERS", "planets", "processing")
@@ -557,6 +557,39 @@ func TestStreamGroup(t *testing.T) {
 			c.Error("wrong number of arguments for 'CREATE'", "XGROUP", "CREATE", "moons", "processing", "$", "MKSTREEM")
 			c.Do("EXISTS", "moons")
 			c.Do("XINFO", "GROUPS", "planets")
+		})
+	})
+
+	t.Run("XINFO GROUPS lag", func(t *testing.T) {
+		testRaw(t, func(c *client) {
+			// Only the lag, since we never have a number for "entries-read"
+			lag := func() {
+				t.Helper()
+				c.Do("EVAL", "return redis.call('XINFO', 'GROUPS', KEYS[1])[1][12]", "1", "planets")
+			}
+
+			c.Do("XGROUP", "CREATE", "planets", "processing", "0", "MKSTREAM")
+			lag()
+			c.Do("XADD", "planets", "1-0", "name", "Mercury")
+			c.Do("XADD", "planets", "2-0", "name", "Venus")
+			c.Do("XADD", "planets", "3-0", "name", "Earth")
+			c.Do("XADD", "planets", "4-0", "name", "Mars")
+			c.Do("XADD", "planets", "5-0", "name", "Jupiter")
+			lag()
+			c.Do("XREADGROUP", "GROUP", "processing", "alice", "COUNT", "1", "STREAMS", "planets", ">")
+			lag()
+			c.Do("XREADGROUP", "GROUP", "processing", "alice", "COUNT", "1", "NOACK", "STREAMS", "planets", ">")
+			lag()
+			c.Do("XACK", "planets", "processing", "1-0")
+			lag()
+			c.Do("XDEL", "planets", "1-0")
+			lag()
+			c.Do("XTRIM", "planets", "MAXLEN", "2")
+			lag()
+			c.Do("XREADGROUP", "GROUP", "processing", "alice", "STREAMS", "planets", ">")
+			lag()
+			c.Do("XADD", "planets", "6-0", "name", "Saturn")
+			lag()
 		})
 	})
 
