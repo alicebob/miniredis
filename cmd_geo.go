@@ -287,6 +287,11 @@ func (m *Miniredis) cmdGeoradius(c *server.Peer, cmd string, args []string) {
 
 		matches := withinRadius(members, longitude, latitude, radius*toMeter)
 
+		// COUNT without an order gives the nearest members
+		if opts.count > 0 && opts.direction == unsorted {
+			opts.direction = asc
+		}
+
 		// deal with ASC/DESC
 		if opts.direction != unsorted {
 			sort.Slice(matches, func(i, j int) bool {
@@ -480,6 +485,11 @@ func (m *Miniredis) cmdGeoradiusbymember(c *server.Peer, cmd string, args []stri
 
 		members := db.ssetElements(opts.key)
 		matches := withinRadius(members, longitude, latitude, opts.radius*opts.toMeter)
+
+		// COUNT without an order gives the nearest members
+		if opts.count > 0 && opts.direction == unsorted {
+			opts.direction = asc
+		}
 
 		// deal with ASC/DESC
 		if opts.direction != unsorted {
@@ -744,6 +754,11 @@ func (m *Miniredis) cmdGeosearch(c *server.Peer, cmd string, args []string) {
 			matches = withinRadius(members, longitude, latitude, opts.byRadius*opts.toMeter)
 		} else {
 			matches = withinBox(members, longitude, latitude, opts.byWidth*opts.toMeter, opts.byHeight*opts.toMeter)
+		}
+
+		// COUNT without an order gives the nearest members, except with ANY
+		if opts.count > 0 && opts.direction == unsorted && !opts.any {
+			opts.direction = asc
 		}
 
 		// deal with ASC/DESC

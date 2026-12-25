@@ -66,6 +66,16 @@ func TestGeosearch(t *testing.T) {
 			"GEOSEARCH", "Sicily", "FROMLONLAT", "15", "37", "BYRADIUS", "200", "km", "ASC", "COUNT", "1", "ANY",
 			proto.Strings("Catania"),
 		)
+
+		// it's the nearest ones, also without ASC
+		mustDo(t, c,
+			"GEOSEARCH", "Sicily", "FROMLONLAT", "15", "37", "BYRADIUS", "200", "km", "COUNT", "1",
+			proto.Strings("Catania"),
+		)
+		mustDo(t, c,
+			"GEOSEARCH", "Sicily", "FROMLONLAT", "15", "37", "BYBOX", "1000", "1000", "km", "COUNT", "1",
+			proto.Strings("Catania"),
+		)
 	})
 
 	t.Run("FROMMEMBER", func(t *testing.T) {

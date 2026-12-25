@@ -159,6 +159,9 @@ func TestGeoradius(t *testing.T) {
 			c.DoRounded(3, "GEORADIUS", "stations", "-73.9718893", "40.7728773", "400", "km", "ASC", "COUNT", "1")
 			c.DoRounded(3, "GEORADIUS", "stations", "-73.9718893", "40.7728773", "400", "km", "ASC", "COUNT", "2")
 			c.DoRounded(3, "GEORADIUS", "stations", "-73.9718893", "40.7728773", "400", "km", "ASC", "COUNT", "999")
+			c.Do("GEORADIUS", "stations", "-73.9718893", "40.7728773", "400", "km", "COUNT", "1")
+			c.Do("GEORADIUS", "stations", "-73.9718893", "40.7728773", "400", "km", "COUNT", "2")
+			c.Do("GEORADIUS", "stations", "-73.9718893", "40.7728773", "400", "km", "COUNT", "999")
 			c.Error("syntax error", "GEORADIUS", "stations", "-73.9718893", "40.7728773", "400", "km", "COUNT")
 			c.Error("COUNT must", "GEORADIUS", "stations", "-73.9718893", "40.7728773", "400", "km", "COUNT", "0")
 			c.Error("COUNT must", "GEORADIUS", "stations", "-73.9718893", "40.7728773", "400", "km", "COUNT", "-12")
@@ -310,6 +313,9 @@ func TestGeoradiusByMember(t *testing.T) {
 			c.DoRounded(3, "GEORADIUSBYMEMBER", "stations", "Astor Pl", "400", "km", "ASC", "COUNT", "1")
 			c.DoRounded(3, "GEORADIUSBYMEMBER", "stations", "Astor Pl", "400", "km", "ASC", "COUNT", "2")
 			c.DoRounded(3, "GEORADIUSBYMEMBER", "stations", "Astor Pl", "400", "km", "ASC", "COUNT", "999")
+			c.Do("GEORADIUSBYMEMBER", "stations", "Astor Pl", "400", "km", "COUNT", "1")
+			c.Do("GEORADIUSBYMEMBER", "stations", "Astor Pl", "400", "km", "COUNT", "2")
+			c.Do("GEORADIUSBYMEMBER", "stations", "Astor Pl", "400", "km", "COUNT", "999")
 			c.Error("syntax error", "GEORADIUSBYMEMBER", "stations", "Astor Pl", "400", "km", "COUNT")
 			c.Error("COUNT must", "GEORADIUSBYMEMBER", "stations", "Astor Pl", "400", "km", "COUNT", "0")
 			c.Error("COUNT must", "GEORADIUSBYMEMBER", "stations", "Astor Pl", "400", "km", "COUNT", "-12")
@@ -920,6 +926,7 @@ func TestGeo(t *testing.T) {
 		c.DoRounded(3, "GEORADIUS", "stations", "-73.9718893", "40.7728773", "4", "km", "DESC", "COUNT", "3")
 		c.DoRounded(3, "GEORADIUS", "stations", "-73.9718893", "40.7728773", "4", "km", "ASC", "COUNT", "3")
 		c.DoRounded(3, "GEORADIUS", "stations", "-73.9718893", "40.7728773", "4", "km", "ASC", "COUNT", "99999")
+		c.Do("GEORADIUS", "stations", "-73.9718893", "40.7728773", "4", "km", "COUNT", "3")
 
 		c.DoSorted("GEORADIUSBYMEMBER", "stations", "Astor Pl", "4", "km")
 		c.DoLoosely("GEORADIUSBYMEMBER", "stations", "Astor Pl", "4", "km", "WITHDIST")
@@ -931,9 +938,12 @@ func TestGeo(t *testing.T) {
 		c.Do("GEORADIUSBYMEMBER", "stations", "Astor Pl", "4", "km", "DESC", "COUNT", "3")
 		c.Do("GEORADIUSBYMEMBER", "stations", "Astor Pl", "4", "km", "ASC", "COUNT", "3")
 		c.Do("GEORADIUSBYMEMBER", "stations", "Astor Pl", "4", "km", "ASC", "COUNT", "99999")
+		c.Do("GEORADIUSBYMEMBER", "stations", "Astor Pl", "4", "km", "COUNT", "3")
 
 		c.Do("GEORADIUS", "stations", "-73.9718893", "40.7728773", "4", "km", "STORE", "res")
 		c.Do("ZRANGE", "res", "0", "-1", "WITHSCORES")
+		c.Do("GEORADIUS", "stations", "-73.9718893", "40.7728773", "4", "km", "COUNT", "3", "STORE", "res3")
+		c.Do("ZRANGE", "res3", "0", "-1", "WITHSCORES")
 		c.Do("GEORADIUS", "stations", "-73.9718893", "40.7728773", "4", "km", "STOREDIST", "resd")
 		c.DoLoosely("ZRANGE", "resd", "0", "-1", "WITHSCORES")
 
@@ -962,6 +972,8 @@ func TestGeosearch(t *testing.T) {
 		c.DoRounded(3, "GEOSEARCH", "stations", "FROMLONLAT", "-73.9718893", "40.7728773", "BYRADIUS", "400", "km", "ASC", "WITHDIST", "WITHCOORD")
 		c.Do("GEOSEARCH", "stations", "FROMLONLAT", "-73.9718893", "40.7728773", "BYRADIUS", "400", "km", "ASC", "WITHHASH")
 		c.DoRounded(3, "GEOSEARCH", "stations", "FROMLONLAT", "-73.9718893", "40.7728773", "BYRADIUS", "400", "km", "ASC", "COUNT", "2")
+		c.Do("GEOSEARCH", "stations", "FROMLONLAT", "-73.9718893", "40.7728773", "BYRADIUS", "400", "km", "COUNT", "1")
+		c.Do("GEOSEARCH", "stations", "FROMLONLAT", "-73.9718893", "40.7728773", "BYRADIUS", "400", "km", "COUNT", "2")
 		// note: COUNT ... ANY has no ordering guarantee in redis, so its exact
 		// result is not comparable against a reference implementation.
 
@@ -969,6 +981,7 @@ func TestGeosearch(t *testing.T) {
 		c.Do("GEOSEARCH", "stations", "FROMLONLAT", "-73.9718893", "40.7728773", "BYBOX", "8", "8", "km", "ASC")
 		c.DoRounded(3, "GEOSEARCH", "stations", "FROMLONLAT", "-73.9718893", "40.7728773", "BYBOX", "800", "800", "km", "ASC", "WITHDIST", "WITHCOORD")
 		c.Do("GEOSEARCH", "stations", "FROMLONLAT", "-73.9718893", "40.7728773", "BYBOX", "1", "8", "km", "ASC")
+		c.Do("GEOSEARCH", "stations", "FROMLONLAT", "-73.9718893", "40.7728773", "BYBOX", "800", "800", "km", "COUNT", "2")
 
 		// FROMMEMBER
 		c.Do("GEOSEARCH", "stations", "FROMMEMBER", "Astor Pl", "BYRADIUS", "4", "km", "ASC")
