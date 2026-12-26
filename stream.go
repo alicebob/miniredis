@@ -18,6 +18,7 @@ type streamKey struct {
 	entries         []StreamEntry
 	groups          map[string]*streamGroup
 	lastAllocatedID string
+	maxDeletedID    string // largest ID deleted with XDEL & co., or set with XSETID
 	mu              sync.Mutex
 }
 
@@ -92,6 +93,7 @@ func (s *streamKey) copy() *streamKey {
 	cpy := &streamKey{
 		entries:         make([]StreamEntry, len(s.entries)),
 		lastAllocatedID: s.lastAllocatedID,
+		maxDeletedID:    s.maxDeletedID,
 	}
 	for i, entry := range s.entries {
 		cpy.entries[i] = StreamEntry{
@@ -470,6 +472,9 @@ func (s *streamKey) delete(ids []string) (int, error) {
 		}
 
 		s.entries = append(s.entries[:i], s.entries[i+1:]...)
+		if s.maxDeletedID == "" || streamCmp(id, s.maxDeletedID) > 0 {
+			s.maxDeletedID = id
+		}
 		count++
 	}
 	return count, nil

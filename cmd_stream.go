@@ -17,6 +17,7 @@ import (
 func commandsStream(m *Miniredis) {
 	m.srv.Register("XADD", m.cmdXadd)
 	m.srv.Register("XLEN", m.cmdXlen, server.ReadOnlyOption())
+	m.srv.Register("XSETID", m.cmdXsetid)
 	m.srv.Register("XREAD", m.cmdXread, server.ReadOnlyOption())
 	m.srv.Register("XRANGE", m.makeCmdXrange(false), server.ReadOnlyOption())
 	m.srv.Register("XREVRANGE", m.makeCmdXrange(true), server.ReadOnlyOption())
@@ -324,8 +325,9 @@ func (m *Miniredis) cmdXgroup(c *server.Peer, cmd string, args []string) {
 		m.cmdXgroupCreateconsumer(c, cmd, args)
 	case "delconsumer":
 		m.cmdXgroupDelconsumer(c, cmd, args)
-	case "help",
-		"setid":
+	case "setid":
+		m.cmdXgroupSetid(c, cmd, args)
+	case "help":
 		err := fmt.Sprintf("ERR 'XGROUP %s' not supported", subCmd)
 		setDirty(c)
 		c.WriteError(err)
@@ -387,6 +389,158 @@ func (m *Miniredis) cmdXgroupCreate(c *server.Peer, cmd string, args []string) {
 			return
 		}
 
+		c.WriteOK()
+	})
+}
+
+// XGROUP SETID
+func (m *Miniredis) cmdXgroupSetid(c *server.Peer, cmd string, args []string) {
+	if len(args) != 3 && len(args) != 5 {
+		setDirty(c)
+		c.WriteError(errWrongNumber("SETID"))
+		return
+	}
+	key, groupName, id := args[0], args[1], args[2]
+	if len(args) == 5 {
+		if strings.ToUpper(args[3]) != "ENTRIESREAD" {
+			setDirty(c)
+			c.WriteError(msgSyntaxError)
+			return
+		}
+		var entriesRead int64
+		if err := optInt64Simple(args[4], &entriesRead); err != nil {
+			setDirty(c)
+			c.WriteError(err.Error())
+			return
+		}
+		if entriesRead < -1 {
+			setDirty(c)
+			c.WriteError("ERR value for ENTRIESREAD must be positive or -1")
+			return
+		}
+	}
+
+	withTx(m, c, func(c *server.Peer, ctx *connCtx) {
+		db := m.db(ctx.selectedDB)
+
+		s, err := db.stream(key)
+		if err != nil {
+			c.WriteError(err.Error())
+			return
+		}
+		if s == nil {
+			c.WriteError(msgXgroupKeyNotFound)
+			return
+		}
+
+		if id == "$" {
+			id = s.lastID()
+		} else if id, err = formatStreamID(id); err != nil {
+			c.WriteError(msgInvalidStreamID)
+			return
+		}
+
+		s.mu.Lock()
+		g, ok := s.groups[groupName]
+		if ok {
+			g.lastID = id
+		}
+		s.mu.Unlock()
+		if !ok {
+			c.WriteError(fmt.Sprintf("NOGROUP No such consumer group '%s' for key name '%s'", groupName, key))
+			return
+		}
+		c.WriteOK()
+	})
+}
+
+// XSETID
+func (m *Miniredis) cmdXsetid(c *server.Peer, cmd string, args []string) {
+	if !m.isValidCMD(c, cmd, args, atLeast(2)) {
+		return
+	}
+
+	key, id := args[0], args[1]
+	lastID, err := formatStreamID(id)
+	if err != nil {
+		setDirty(c)
+		c.WriteError(msgInvalidStreamID)
+		return
+	}
+
+	entriesAdded := int64(-1)
+	maxDeleted := ""
+	for args = args[2:]; len(args) > 0; args = args[2:] {
+		if len(args) < 2 {
+			setDirty(c)
+			c.WriteError(msgSyntaxError)
+			return
+		}
+		switch strings.ToUpper(args[0]) {
+		case "ENTRIESADDED":
+			if err := optInt64Simple(args[1], &entriesAdded); err != nil {
+				setDirty(c)
+				c.WriteError(err.Error())
+				return
+			}
+			if entriesAdded < 0 {
+				setDirty(c)
+				c.WriteError("ERR entries_added must be positive")
+				return
+			}
+		case "MAXDELETEDID":
+			maxDeleted, err = formatStreamID(args[1])
+			if err != nil {
+				setDirty(c)
+				c.WriteError(msgInvalidStreamID)
+				return
+			}
+			if streamCmp(lastID, maxDeleted) < 0 {
+				setDirty(c)
+				c.WriteError("ERR The ID specified in XSETID is smaller than the provided max_deleted_entry_id")
+				return
+			}
+		default:
+			setDirty(c)
+			c.WriteError(msgSyntaxError)
+			return
+		}
+	}
+
+	withTx(m, c, func(c *server.Peer, ctx *connCtx) {
+		db := m.db(ctx.selectedDB)
+
+		s, err := db.stream(key)
+		if err != nil {
+			c.WriteError(err.Error())
+			return
+		}
+		if s == nil {
+			c.WriteError(msgKeyNotFound)
+			return
+		}
+
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.maxDeletedID != "" && streamCmp(lastID, s.maxDeletedID) < 0 {
+			c.WriteError("ERR The ID specified in XSETID is smaller than current max_deleted_entry_id")
+			return
+		}
+		if n := len(s.entries); n > 0 {
+			if streamCmp(lastID, s.entries[n-1].ID) < 0 {
+				c.WriteError("ERR The ID specified in XSETID is smaller than the target stream top item")
+				return
+			}
+			if entriesAdded != -1 && int64(n) > entriesAdded {
+				c.WriteError("ERR The entries_added specified in XSETID is smaller than the target stream length")
+				return
+			}
+		}
+		s.lastAllocatedID = lastID
+		if maxDeleted != "" {
+			s.maxDeletedID = maxDeleted
+		}
+		db.incr(key)
 		c.WriteOK()
 	})
 }

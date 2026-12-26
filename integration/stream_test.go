@@ -1148,3 +1148,81 @@ func TestXackdelValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestStreamSetid(t *testing.T) {
+	skip(t)
+	testRaw(t, func(c *client) {
+		c.Do("XADD", "s", "5-1", "f", "v")
+		c.Do("XADD", "s", "5-2", "f", "v")
+
+		c.Do("XSETID", "s", "10-5")
+		c.Error("equal or smaller", "XADD", "s", "10-5", "f", "v")
+		c.Do("XADD", "s", "10-*", "f", "v")
+		c.Do("XSETID", "s", "100")
+		c.Do("XADD", "s", "100-*", "f", "v")
+		c.Do("XRANGE", "s", "-", "+")
+		c.Do("XSETID", "s", "100-1", "ENTRIESADDED", "10", "MAXDELETEDID", "50-0")
+
+		// can't go below the largest deleted ID
+		c.Do("XDEL", "s", "100-1")
+		c.Error("max_deleted_entry_id", "XSETID", "s", "90")
+		c.Error("max_deleted_entry_id", "XSETID", "s", "90", "MAXDELETEDID", "80")
+		c.Do("XSETID", "s", "100-1")
+		c.Do("XADD", "s", "100-*", "f", "v")
+		c.Do("XRANGE", "s", "-", "+")
+
+		c.Do("XADD", "empty", "1-1", "f", "v")
+		c.Do("XDEL", "empty", "1-1")
+		c.Error("max_deleted_entry_id", "XSETID", "empty", "0-1")
+		c.Do("XSETID", "empty", "2-0")
+		c.Do("XADD", "empty", "2-*", "f", "v")
+		c.Do("XLEN", "empty")
+
+		c.Do("SET", "str", "value")
+		c.Error("wrong number", "XSETID", "s")
+		c.ErrorTheSame("ERR no such key", "XSETID", "nosuch", "1-1")
+		c.Error("wrong kind", "XSETID", "str", "1-1")
+		c.Error("max_deleted_entry_id", "XSETID", "s", "5-3")
+		c.Error("smaller than the target stream top item", "XSETID", "s", "100-1")
+		c.Error("Invalid stream ID", "XSETID", "s", "x")
+		c.Error("Invalid stream ID", "XSETID", "s", "*")
+		c.Error("Invalid stream ID", "XSETID", "s", "-")
+		c.Error("smaller than the target stream length", "XSETID", "s", "200", "ENTRIESADDED", "1")
+		c.Error("entries_added must be positive", "XSETID", "s", "200", "ENTRIESADDED", "-1")
+		c.Error("not an integer", "XSETID", "s", "200", "ENTRIESADDED", "x")
+		c.Error("smaller than the provided max_deleted_entry_id", "XSETID", "s", "200", "MAXDELETEDID", "300")
+		c.Error("Invalid stream ID", "XSETID", "s", "200", "MAXDELETEDID", "x")
+		c.Error("syntax error", "XSETID", "s", "200", "FOO", "1")
+		c.Error("syntax error", "XSETID", "s", "200", "ENTRIESADDED")
+		c.Do("XRANGE", "s", "-", "+")
+	})
+
+	t.Run("XGROUP SETID", func(t *testing.T) {
+		testRaw(t, func(c *client) {
+			c.Do("XADD", "s", "1-1", "f", "v")
+			c.Do("XADD", "s", "2-1", "f", "v")
+			c.Do("XADD", "s", "3-1", "f", "v")
+			c.Do("XGROUP", "CREATE", "s", "g", "0")
+
+			c.Do("XGROUP", "SETID", "s", "g", "2-1")
+			c.Do("XREADGROUP", "GROUP", "g", "c", "STREAMS", "s", ">")
+			c.Do("XGROUP", "SETID", "s", "g", "0")
+			c.Do("XREADGROUP", "GROUP", "g", "c", "COUNT", "1", "STREAMS", "s", ">")
+			c.Do("XGROUP", "SETID", "s", "g", "$")
+			c.Do("XREADGROUP", "GROUP", "g", "c", "STREAMS", "s", ">")
+			c.Do("XGROUP", "setid", "s", "g", "1", "ENTRIESREAD", "1")
+			c.Do("XGROUP", "SETID", "s", "g", "1", "ENTRIESREAD", "-1")
+			c.Do("XREADGROUP", "GROUP", "g", "c", "STREAMS", "s", ">")
+
+			c.Do("SET", "str", "value")
+			c.Error("wrong number", "XGROUP", "SETID", "s", "g")
+			c.Error("requires the key to exist", "XGROUP", "SETID", "nosuch", "g", "0")
+			c.Error("wrong kind", "XGROUP", "SETID", "str", "g", "0")
+			c.Error("No such consumer group", "XGROUP", "SETID", "s", "nosuch", "0")
+			c.Error("Invalid stream ID", "XGROUP", "SETID", "s", "g", "x")
+			c.Error("must be positive or -1", "XGROUP", "SETID", "s", "g", "0", "ENTRIESREAD", "-2")
+			c.Error("not an integer", "XGROUP", "SETID", "s", "g", "0", "ENTRIESREAD", "x")
+			c.Error("", "XGROUP", "SETID", "s", "g", "0", "FOO", "1")
+		})
+	})
+}
