@@ -298,6 +298,16 @@ func TestStream(t *testing.T) {
 			c.Do("XREAD", "STREAMS", "ordplanets", "ordplanets2", "0", "999")
 			c.Do("XREAD", "COUNT", "1", "STREAMS", "ordplanets", "ordplanets2", "0", "0")
 
+			// same stream more than once
+			c.Do("XREAD", "STREAMS", "ordplanets", "ordplanets", "0", "3")
+			c.Do("XREAD", "STREAMS", "ordplanets", "ordplanets", "0", "999")
+			c.Do("XREAD", "STREAMS", "ordplanets", "ordplanets", "999", "999")
+			c.Do("XREAD", "BLOCK", "10", "STREAMS", "ordplanets", "ordplanets2", "ordplanets", "3", "3", "0")
+			c.Do("MULTI")
+			c.Do("XREAD", "STREAMS", "ordplanets", "ordplanets", "0", "3")
+			c.Do("EXEC")
+			c.Do("EVAL", `return redis.call("XREAD", "STREAMS", KEYS[1], KEYS[1], "0", "3")`, "1", "ordplanets")
+
 			// failure cases
 			c.Error("wrong number", "XREAD")
 			c.Error("wrong number", "XREAD", "STREAMS")
@@ -388,6 +398,7 @@ func TestStream(t *testing.T) {
 			c.Do("XREAD", "STREAMS", "pl", "0")
 			c.Do("XREAD", "STREAMS", "pl", "pl2", "0", "0")
 			c.Do("XREAD", "STREAMS", "pl", "nosuch", "0", "0")
+			c.Do("XREAD", "STREAMS", "pl", "pl", "0", "0")
 			c.Do("XREAD", "BLOCK", "10", "STREAMS", "pl", "0")
 
 			c.Do("MULTI")
@@ -604,6 +615,19 @@ func TestStreamGroup(t *testing.T) {
 				c.Do("XREADGROUP", "GROUP", "pr", "alice", "COUNT", "1", "STREAMS", "moons", "0")
 				c.Do("XREADGROUP", "GROUP", "pr", "alice", "COUNT", "2", "STREAMS", "moons", "1-1")
 				c.Do("XREADGROUP", "GROUP", "pr", "bob", "STREAMS", "moons", "0")
+			}
+
+			// same stream more than once
+			{
+				c.Do("XGROUP", "CREATE", "suns", "pr", "$", "MKSTREAM")
+				c.Do("XADD", "suns", "1-1", "name", "Sol")
+				c.Do("XADD", "suns", "1-2", "name", "Sirius")
+				c.Do("XADD", "suns", "1-3", "name", "Vega")
+				c.Do("XREADGROUP", "GROUP", "pr", "alice", "COUNT", "1", "STREAMS", "suns", "suns", ">", ">")
+				c.Do("XREADGROUP", "GROUP", "pr", "alice", "STREAMS", "suns", "suns", "0", ">")
+				c.Do("XREADGROUP", "GROUP", "pr", "alice", "STREAMS", "suns", "suns", "0", ">")
+				c.Do("XREADGROUP", "GROUP", "pr", "alice", "STREAMS", "suns", "suns", ">", ">")
+				c.Do("XREADGROUP", "GROUP", "pr", "alice", "STREAMS", "suns", "suns", "0", "1-2")
 			}
 
 			// errors

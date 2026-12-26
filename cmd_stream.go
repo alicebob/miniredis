@@ -775,7 +775,7 @@ parsing:
 				c.WriteError(err.Error())
 				return
 			}
-			writeXread(c, opts.streams, res)
+			writeXread(c, res)
 		})
 		return
 	}
@@ -803,7 +803,7 @@ parsing:
 			if len(res) == 0 {
 				return false
 			}
-			writeXread(c, opts.streams, res)
+			writeXread(c, res)
 			return true
 		},
 		func(c *server.Peer) { // timeout
@@ -821,8 +821,8 @@ func xreadgroup(
 	ids []string,
 	count int,
 	now time.Time,
-) (map[string][]StreamEntry, error) {
-	res := map[string][]StreamEntry{}
+) ([]streamResult, error) {
+	var res []streamResult
 	for i, key := range streams {
 		id := ids[i]
 
@@ -842,7 +842,7 @@ func xreadgroup(
 			continue
 		}
 
-		res[key] = entries
+		res = append(res, streamResult{stream: key, entries: entries})
 	}
 	return res, nil
 }
@@ -1063,7 +1063,7 @@ parsing:
 		withTx(m, c, func(c *server.Peer, ctx *connCtx) {
 			db := m.db(ctx.selectedDB)
 			res := xread(db, opts.streams, opts.ids, opts.count)
-			writeXread(c, opts.streams, res)
+			writeXread(c, res)
 		})
 		return
 	}
@@ -1087,7 +1087,7 @@ parsing:
 			if len(res) == 0 {
 				return false
 			}
-			writeXread(c, opts.streams, res)
+			writeXread(c, res)
 			return true
 		},
 		func(c *server.Peer) { // timeout
@@ -1096,8 +1096,15 @@ parsing:
 	)
 }
 
-func xread(db *RedisDB, streams []string, ids []string, count int) map[string][]StreamEntry {
-	res := map[string][]StreamEntry{}
+// streamResult has the entries XREAD and XREADGROUP found for a single
+// stream/ID argument. The same stream can be given more than once.
+type streamResult struct {
+	stream  string
+	entries []StreamEntry
+}
+
+func xread(db *RedisDB, streams []string, ids []string, count int) []streamResult {
+	var res []streamResult
 	for i := range streams {
 		stream := streams[i]
 		id := ids[i]
@@ -1130,13 +1137,13 @@ func xread(db *RedisDB, streams []string, ids []string, count int) map[string][]
 			returnedEntries = append(returnedEntries, entry)
 		}
 		if len(returnedEntries) > 0 {
-			res[stream] = returnedEntries
+			res = append(res, streamResult{stream: stream, entries: returnedEntries})
 		}
 	}
 	return res
 }
 
-func writeXread(c *server.Peer, streams []string, res map[string][]StreamEntry) {
+func writeXread(c *server.Peer, res []streamResult) {
 	if len(res) == 0 {
 		c.WriteNullArray()
 		return
@@ -1147,17 +1154,13 @@ func writeXread(c *server.Peer, streams []string, res map[string][]StreamEntry) 
 	} else {
 		c.WriteLen(len(res))
 	}
-	for _, stream := range streams {
-		entries, ok := res[stream]
-		if !ok {
-			continue
-		}
+	for _, r := range res {
 		if !c.Resp3 {
 			c.WriteLen(2)
 		}
-		c.WriteBulk(stream)
-		c.WriteLen(len(entries))
-		for _, entry := range entries {
+		c.WriteBulk(r.stream)
+		c.WriteLen(len(r.entries))
+		for _, entry := range r.entries {
 			c.WriteLen(2)
 			c.WriteBulk(entry.ID)
 			if entry.Values == nil {
