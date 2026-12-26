@@ -2,6 +2,7 @@ package main
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -340,6 +341,58 @@ func TestStrlen(t *testing.T) {
 		c.Error("wrong number", "STRLEN", "str", "bar")
 		c.Do("HSET", "hash", "key", "value")
 		c.Error("wrong kind", "STRLEN", "hash")
+	})
+}
+
+func TestLcs(t *testing.T) {
+	skip(t)
+	testRaw(t, func(c *client) {
+		c.Do("MSET", "key1", "ohmytext", "key2", "mynewtext")
+		c.Do("LCS", "key1", "key2")
+		c.Do("LCS", "key1", "key2", "LEN")
+		c.Do("LCS", "key1", "key2", "IDX")
+		c.Do("LCS", "key1", "key2", "IDX", "MINMATCHLEN", "4", "WITHMATCHLEN")
+		c.Do("LCS", "key1", "key2", "idx", "minmatchlen", "-1", "withmatchlen")
+		c.Do("LCS", "key1", "key2", "LEN", "WITHMATCHLEN", "MINMATCHLEN", "2")
+		c.Do("LCS", "key1", "key1", "IDX")
+
+		c.Do("MSET", "a", "ABCBDAB", "b", "BDCABA")
+		c.Do("LCS", "a", "b", "IDX", "WITHMATCHLEN")
+		c.Do("LCS", "b", "a", "IDX", "WITHMATCHLEN")
+		c.Do("MSET", "four", "aaaa", "two", "aa")
+		c.Do("LCS", "four", "two", "IDX", "WITHMATCHLEN")
+		c.Do("LCS", "two", "four", "IDX", "WITHMATCHLEN")
+		c.Do("MSET", "x", "xyzzy-plugh-xyzzy", "y", "plugh xyzzy plover")
+		c.Do("LCS", "x", "y")
+		c.Do("LCS", "x", "y", "IDX", "MINMATCHLEN", "2", "WITHMATCHLEN")
+
+		c.Do("LCS", "nosuch", "key1")
+		c.Do("LCS", "nosuch", "nosuch2", "LEN")
+		c.Do("LCS", "nosuch", "nosuch2", "IDX")
+
+		c.Error("wrong number", "LCS", "key1")
+		c.Error("syntax error", "LCS", "key1", "key2", "nosuch")
+		c.Error("syntax error", "LCS", "key1", "key2", "MINMATCHLEN")
+		c.Error("not an integer", "LCS", "key1", "key2", "MINMATCHLEN", "noint")
+		c.Error("please just use IDX", "LCS", "key1", "key2", "IDX", "LEN")
+		c.Do("RPUSH", "list", "aap")
+		c.Error("must contain string values", "LCS", "key1", "list")
+		c.Error("must contain string values", "LCS", "list", "nosuch")
+		c.Do("SET", "long1", strings.Repeat("a", 12000))
+		c.Do("SET", "long2", strings.Repeat("b", 12000))
+		c.Error("Insufficient memory", "LCS", "long1", "long2")
+
+		c.Do("MULTI")
+		c.Do("LCS", "key1", "key2", "IDX")
+		c.Do("LCS", "key1", "key2", "IDX", "LEN")
+		c.Do("LCS", "key1", "list")
+		c.Do("EXEC")
+	})
+
+	testRESP3(t, func(c *client) {
+		c.Do("MSET", "key1", "ohmytext", "key2", "mynewtext")
+		c.Do("LCS", "key1", "key2", "IDX", "WITHMATCHLEN")
+		c.Do("LCS", "nosuch", "nosuch2", "IDX")
 	})
 }
 
