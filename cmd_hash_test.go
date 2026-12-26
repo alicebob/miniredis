@@ -510,6 +510,30 @@ func TestHscan(t *testing.T) {
 		),
 	)
 
+	// NOVALUES
+	mustDo(t, c,
+		"HSCAN", "h", "0", "NOVALUES",
+		proto.Array(
+			proto.String("0"),
+			proto.Array(
+				proto.String("aap"),
+				proto.String("field1"),
+				proto.String("field2"),
+				proto.String("mies"),
+				proto.String("noot"),
+			),
+		),
+	)
+	mustDo(t, c,
+		"HSCAN", "h", "0", "novalues", "MATCH", "mi*", "COUNT", "200",
+		proto.Array(
+			proto.String("0"),
+			proto.Array(
+				proto.String("mies"),
+			),
+		),
+	)
+
 	t.Run("errors", func(t *testing.T) {
 		mustDo(t, c,
 			"HSCAN",
