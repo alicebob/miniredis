@@ -580,6 +580,32 @@ func TestStreamRead(t *testing.T) {
 		})
 	})
 
+	t.Run("same stream twice", func(t *testing.T) {
+		all := proto.Array(
+			proto.Array(proto.String("1-1"), proto.Strings("name", "Io")),
+			proto.Array(proto.String("1-2"), proto.Strings("name", "Europa")),
+		)
+		last := proto.Array(
+			proto.Array(proto.String("1-2"), proto.Strings("name", "Europa")),
+		)
+		mustDo(t, c, "XADD", "twice", "1-1", "name", "Io", proto.String("1-1"))
+		mustDo(t, c, "XADD", "twice", "1-2", "name", "Europa", proto.String("1-2"))
+
+		both := proto.Array(
+			proto.Array(proto.String("twice"), all),
+			proto.Array(proto.String("twice"), last),
+		)
+		mustDo(t, c, "XREAD", "STREAMS", "twice", "twice", "0", "1-1", both)
+		mustDo(t, c, "XREAD", "BLOCK", "10", "STREAMS", "twice", "twice", "0", "1-1", both)
+		// only one has new entries
+		mustDo(t, c,
+			"XREAD", "STREAMS", "twice", "twice", "1-1", "1-2",
+			proto.Array(proto.Array(proto.String("twice"), last)),
+		)
+		// nothing left in the connection
+		mustDo(t, c, "PING", proto.Inline("PONG"))
+	})
+
 	t.Run("MULTI", func(t *testing.T) {
 		s, c := runWithClient(t)
 		_, err := s.XAdd("planets", "1-1", []string{"name", "Mercury"})
@@ -1056,6 +1082,34 @@ func TestStreamReadGroup(t *testing.T) {
 				proto.Array(proto.String("planets"), proto.Array(proto.Array(proto.String("0-2"), proto.Strings("name", "Venus")))),
 			),
 		)
+	})
+
+	t.Run("same stream twice", func(t *testing.T) {
+		mustOK(t, c, "XGROUP", "CREATE", "twice", "processing", "$", "MKSTREAM")
+		mustDo(t, c, "XADD", "twice", "1-1", "name", "Io", proto.String("1-1"))
+		mustDo(t, c, "XADD", "twice", "1-2", "name", "Europa", proto.String("1-2"))
+		io := proto.Array(proto.String("1-1"), proto.Strings("name", "Io"))
+		europa := proto.Array(proto.String("1-2"), proto.Strings("name", "Europa"))
+
+		mustDo(t, c,
+			"XREADGROUP", "GROUP", "processing", "alice", "COUNT", "1", "STREAMS", "twice", ">",
+			proto.Array(proto.Array(proto.String("twice"), proto.Array(io))),
+		)
+		// first the pending entries, then the new ones
+		mustDo(t, c,
+			"XREADGROUP", "GROUP", "processing", "alice", "STREAMS", "twice", "twice", "0", ">",
+			proto.Array(
+				proto.Array(proto.String("twice"), proto.Array(io)),
+				proto.Array(proto.String("twice"), proto.Array(europa)),
+			),
+		)
+		// no new entries
+		mustDo(t, c,
+			"XREADGROUP", "GROUP", "processing", "alice", "STREAMS", "twice", "twice", "0", ">",
+			proto.Array(proto.Array(proto.String("twice"), proto.Array(io, europa))),
+		)
+		// nothing left in the connection
+		mustDo(t, c, "PING", proto.Inline("PONG"))
 	})
 
 	t.Run("RESP3", func(t *testing.T) {
