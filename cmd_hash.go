@@ -506,6 +506,7 @@ func (m *Miniredis) cmdHscan(c *server.Peer, cmd string, args []string) {
 		cursor    int
 		withMatch bool
 		match     string
+		noValues  bool
 	}{
 		key: args[0],
 	}
@@ -514,7 +515,7 @@ func (m *Miniredis) cmdHscan(c *server.Peer, cmd string, args []string) {
 	}
 	args = args[2:]
 
-	// MATCH and COUNT options
+	// MATCH, COUNT, and NOVALUES options
 	for len(args) > 0 {
 		if strings.ToLower(args[0]) == "count" {
 			// we do nothing with count
@@ -540,6 +541,11 @@ func (m *Miniredis) cmdHscan(c *server.Peer, cmd string, args []string) {
 			}
 			opts.withMatch = true
 			opts.match, args = args[1], args[2:]
+			continue
+		}
+		if strings.ToLower(args[0]) == "novalues" {
+			opts.noValues = true
+			args = args[1:]
 			continue
 		}
 		setDirty(c)
@@ -570,6 +576,14 @@ func (m *Miniredis) cmdHscan(c *server.Peer, cmd string, args []string) {
 
 		c.WriteLen(2)
 		c.WriteBulk("0") // no next cursor
+		if opts.noValues {
+			// HSCAN with NOVALUES gives only the keys.
+			c.WriteLen(len(members))
+			for _, k := range members {
+				c.WriteBulk(k)
+			}
+			return
+		}
 		// HSCAN gives key, values.
 		c.WriteLen(len(members) * 2)
 		for _, k := range members {
