@@ -856,7 +856,7 @@ func TestStreamGroup(t *testing.T) {
 		)
 		mustDo(t, c,
 			"XGROUP", "SETID",
-			proto.Error("ERR 'XGROUP setid' not supported"),
+			proto.Error(errWrongNumber("SETID")),
 		)
 	})
 }
@@ -2563,4 +2563,50 @@ func TestXackdelValidation(t *testing.T) {
 			must0(t, c, "XLEN", "orders")
 		})
 	}
+}
+
+func TestStreamSetid(t *testing.T) {
+	_, c := runWithClient(t)
+
+	mustDo(t, c, "XADD", "s", "5-1", "f", "v", proto.String("5-1"))
+	mustOK(t, c, "XSETID", "s", "10-5")
+	mustDo(t, c, "XADD", "s", "10-*", "f", "v", proto.String("10-6"))
+	mustDo(t, c, "XADD", "s", "10-6", "f", "v", proto.Error(msgStreamIDTooSmall))
+
+	mustDo(t, c, "XSETID", "s", "10-5", proto.Error("ERR The ID specified in XSETID is smaller than the target stream top item"))
+	mustDo(t, c, "XSETID", "s", "20", "ENTRIESADDED", "1", proto.Error("ERR The entries_added specified in XSETID is smaller than the target stream length"))
+	mustDo(t, c, "XSETID", "s", "20", "MAXDELETEDID", "30", proto.Error("ERR The ID specified in XSETID is smaller than the provided max_deleted_entry_id"))
+	mustDo(t, c, "XSETID", "s", "20", "ENTRIESADDED", "-1", proto.Error("ERR entries_added must be positive"))
+	mustDo(t, c, "XSETID", "s", "x", proto.Error(msgInvalidStreamID))
+	mustDo(t, c, "XSETID", "s", "20", "FOO", "1", proto.Error(msgSyntaxError))
+	mustDo(t, c, "XSETID", "nosuch", "20", proto.Error(msgKeyNotFound))
+
+	// the largest deleted ID is a lower bound
+	must1(t, c, "XDEL", "s", "10-6")
+	mustDo(t, c, "XSETID", "s", "10-5", proto.Error("ERR The ID specified in XSETID is smaller than current max_deleted_entry_id"))
+	mustOK(t, c, "XSETID", "s", "10-6")
+	mustDo(t, c, "XADD", "s", "10-*", "f", "v", proto.String("10-7"))
+}
+
+func TestStreamGroupSetid(t *testing.T) {
+	_, c := runWithClient(t)
+
+	mustDo(t, c, "XADD", "s", "1-1", "f", "v", proto.String("1-1"))
+	mustDo(t, c, "XADD", "s", "2-1", "f", "v", proto.String("2-1"))
+	mustOK(t, c, "XGROUP", "CREATE", "s", "g", "$")
+
+	mustOK(t, c, "XGROUP", "SETID", "s", "g", "1-1")
+	mustDo(t, c, "XREADGROUP", "GROUP", "g", "c", "STREAMS", "s", ">",
+		proto.Array(proto.Array(proto.String("s"), proto.Array(
+			proto.Array(proto.String("2-1"), proto.Strings("f", "v")),
+		))),
+	)
+	mustOK(t, c, "XGROUP", "SETID", "s", "g", "0", "ENTRIESREAD", "0")
+	mustOK(t, c, "XGROUP", "SETID", "s", "g", "$")
+	mustDo(t, c, "XREADGROUP", "GROUP", "g", "c", "STREAMS", "s", ">", proto.NilList)
+
+	mustDo(t, c, "XGROUP", "SETID", "s", "nosuch", "0", proto.Error("NOGROUP No such consumer group 'nosuch' for key name 's'"))
+	mustDo(t, c, "XGROUP", "SETID", "nosuch", "g", "0", proto.Error(msgXgroupKeyNotFound))
+	mustDo(t, c, "XGROUP", "SETID", "s", "g", "x", proto.Error(msgInvalidStreamID))
+	mustDo(t, c, "XGROUP", "SETID", "s", "g", "0", "ENTRIESREAD", "-2", proto.Error("ERR value for ENTRIESREAD must be positive or -1"))
 }

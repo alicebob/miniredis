@@ -216,11 +216,13 @@ Implemented commands:
    - XGROUP CREATECONSUMER
    - XGROUP DESTROY
    - XGROUP DELCONSUMER
+   - XGROUP SETID
    - XINFO STREAM -- partly
    - XINFO GROUPS
    - XINFO CONSUMERS -- partly
    - XLEN
    - XRANGE
+   - XSETID
    - XREAD
    - XREADGROUP
    - XREVRANGE
