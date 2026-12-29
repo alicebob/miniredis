@@ -912,6 +912,12 @@ func TestSortedSetRemRangeByLex(t *testing.T) {
 		)
 	}
 
+	t.Run("literal plus", func(t *testing.T) {
+		mustDo(t, c, "ZADD", "signs", "0", "+", "0", "-", "0", "a", proto.Int(3))
+		must1(t, c, "ZREMRANGEBYLEX", "signs", "-", "[+")
+		mustDo(t, c, "ZRANGE", "signs", "0", "-1", proto.Strings("-", "a"))
+	})
+
 	// Wrong ranges
 	must0(t, c,
 		"ZREMRANGEBYLEX", "z", "+", "(z",
@@ -1339,6 +1345,15 @@ func TestSortedSetRangeByLex(t *testing.T) {
 			proto.Int(4),
 		)
 	}
+
+	t.Run("literal signs", func(t *testing.T) {
+		mustDo(t, c, "ZADD", "signs", "0", "!", "0", "+", "0", "-", "0", "a", proto.Int(4))
+		mustDo(t, c, "ZRANGE", "signs", "[+", "[+", "BYLEX", proto.Strings("+"))
+		mustDo(t, c, "ZRANGE", "signs", "[-", "[+", "BYLEX", "REV", proto.Strings("-", "+"))
+		mustDo(t, c, "ZRANGEBYLEX", "signs", "(-", "+", proto.Strings("a"))
+		mustDo(t, c, "ZREVRANGEBYLEX", "signs", "(+", "-", proto.Strings("!"))
+		must1(t, c, "ZLEXCOUNT", "signs", "[-", "[-")
+	})
 
 	// Wrong ranges
 	{
