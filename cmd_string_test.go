@@ -1128,6 +1128,124 @@ func TestGetrange(t *testing.T) {
 	}
 }
 
+func TestLcs(t *testing.T) {
+	s, c := runWithClient(t)
+
+	s.Set("key1", "ohmytext")
+	s.Set("key2", "mynewtext")
+
+	mustDo(t, c,
+		"LCS", "key1", "key2",
+		proto.String("mytext"),
+	)
+	mustDo(t, c,
+		"LCS", "key1", "key2", "LEN",
+		proto.Int(6),
+	)
+	mustDo(t, c,
+		"LCS", "key1", "key2", "IDX",
+		proto.Array(
+			proto.String("matches"),
+			proto.Array(
+				proto.Array(
+					proto.Array(proto.Int(4), proto.Int(7)),
+					proto.Array(proto.Int(5), proto.Int(8)),
+				),
+				proto.Array(
+					proto.Array(proto.Int(2), proto.Int(3)),
+					proto.Array(proto.Int(0), proto.Int(1)),
+				),
+			),
+			proto.String("len"),
+			proto.Int(6),
+		),
+	)
+	mustDo(t, c,
+		"LCS", "key1", "key2", "IDX", "MINMATCHLEN", "4", "WITHMATCHLEN",
+		proto.Array(
+			proto.String("matches"),
+			proto.Array(
+				proto.Array(
+					proto.Array(proto.Int(4), proto.Int(7)),
+					proto.Array(proto.Int(5), proto.Int(8)),
+					proto.Int(4),
+				),
+			),
+			proto.String("len"),
+			proto.Int(6),
+		),
+	)
+
+	t.Run("no such keys", func(t *testing.T) {
+		mustDo(t, c,
+			"LCS", "nosuch", "key2",
+			proto.String(""),
+		)
+		mustDo(t, c,
+			"LCS", "nosuch", "nosuch2", "IDX",
+			proto.Array(
+				proto.String("matches"),
+				proto.Array(),
+				proto.String("len"),
+				proto.Int(0),
+			),
+		)
+	})
+
+	t.Run("errors", func(t *testing.T) {
+		s.Lpush("list", "aap")
+		s.Set("long1", strings.Repeat("a", 12000))
+		s.Set("long2", strings.Repeat("b", 12000))
+
+		mustDo(t, c,
+			"LCS", "key1",
+			proto.Error(errWrongNumber("lcs")),
+		)
+		mustDo(t, c,
+			"LCS", "key1", "key2", "nosuch",
+			proto.Error(msgSyntaxError),
+		)
+		mustDo(t, c,
+			"LCS", "key1", "key2", "MINMATCHLEN",
+			proto.Error(msgSyntaxError),
+		)
+		mustDo(t, c,
+			"LCS", "key1", "key2", "MINMATCHLEN", "noint",
+			proto.Error(msgInvalidInt),
+		)
+		mustDo(t, c,
+			"LCS", "key1", "key2", "IDX", "LEN",
+			proto.Error("ERR If you want both the length and indexes, please just use IDX."),
+		)
+		mustDo(t, c,
+			"LCS", "key1", "list",
+			proto.Error("ERR The specified keys must contain string values"),
+		)
+		mustDo(t, c,
+			"LCS", "long1", "long2",
+			proto.Error("ERR Insufficient memory, transient memory for LCS exceeds proto-max-bulk-len"),
+		)
+	})
+
+	useRESP3(t, c)
+	t.Run("resp3", func(t *testing.T) {
+		mustDo(t, c,
+			"LCS", "key1", "key2", "IDX", "MINMATCHLEN", "4",
+			proto.Map(
+				proto.String("matches"),
+				proto.Array(
+					proto.Array(
+						proto.Array(proto.Int(4), proto.Int(7)),
+						proto.Array(proto.Int(5), proto.Int(8)),
+					),
+				),
+				proto.String("len"),
+				proto.Int(6),
+			),
+		)
+	})
+}
+
 func TestSetrange(t *testing.T) {
 	s, c := runWithClient(t)
 

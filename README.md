@@ -90,6 +90,7 @@ Implemented commands:
    - INCR
    - INCRBY
    - INCRBYFLOAT
+   - LCS
    - MGET
    - MSET
    - MSETNX

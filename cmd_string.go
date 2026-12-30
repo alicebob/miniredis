@@ -35,6 +35,7 @@ func commandsString(m *Miniredis) {
 	m.srv.Register("INCRBYFLOAT", m.cmdIncrbyfloat)
 	m.srv.Register("INCRBY", m.cmdIncrby)
 	m.srv.Register("INCR", m.cmdIncr)
+	m.srv.Register("LCS", m.cmdLcs, server.ReadOnlyOption())
 	m.srv.Register("MGET", m.cmdMget, server.ReadOnlyOption())
 	m.srv.Register("MSET", m.cmdMset)
 	m.srv.Register("MSETNX", m.cmdMsetnx)
@@ -789,6 +790,164 @@ func (m *Miniredis) cmdGetrange(c *server.Peer, cmd string, args []string) {
 
 		v := db.stringKeys[opts.key]
 		c.WriteBulk(withRange(v, opts.start, opts.end))
+	})
+}
+
+// LCS
+func (m *Miniredis) cmdLcs(c *server.Peer, cmd string, args []string) {
+	if !m.isValidCMD(c, cmd, args, atLeast(2)) {
+		return
+	}
+
+	var opts struct {
+		key1         string
+		key2         string
+		len          bool
+		idx          bool
+		minMatchLen  int
+		withMatchLen bool
+	}
+	opts.key1, opts.key2, args = args[0], args[1], args[2:]
+	for len(args) > 0 {
+		switch strings.ToUpper(args[0]) {
+		case "LEN":
+			opts.len = true
+			args = args[1:]
+		case "IDX":
+			opts.idx = true
+			args = args[1:]
+		case "MINMATCHLEN":
+			if len(args) < 2 {
+				setDirty(c)
+				c.WriteError(msgSyntaxError)
+				return
+			}
+			if ok := optInt(c, args[1], &opts.minMatchLen); !ok {
+				return
+			}
+			args = args[2:]
+		case "WITHMATCHLEN":
+			opts.withMatchLen = true
+			args = args[1:]
+		default:
+			setDirty(c)
+			c.WriteError(msgSyntaxError)
+			return
+		}
+	}
+
+	withTx(m, c, func(c *server.Peer, ctx *connCtx) {
+		db := m.db(ctx.selectedDB)
+
+		for _, k := range []string{opts.key1, opts.key2} {
+			if t, ok := db.keys[k]; ok && t != keyTypeString {
+				c.WriteError("ERR The specified keys must contain string values")
+				return
+			}
+		}
+		if opts.len && opts.idx {
+			c.WriteError("ERR If you want both the length and indexes, please just use IDX.")
+			return
+		}
+		a, b := db.stringKeys[opts.key1], db.stringKeys[opts.key2]
+
+		// Redis keeps a 4 byte length for every pair of prefixes, and won't
+		// allocate more than proto-max-bulk-len for them.
+		if (uint64(len(a))+1)*(uint64(len(b))+1)*4 > maxStringLength {
+			c.WriteError("ERR Insufficient memory, transient memory for LCS exceeds proto-max-bulk-len")
+			return
+		}
+
+		// lcs[i][j] is the length of the LCS of a[:i] and b[:j].
+		lcs := make([][]uint32, len(a)+1)
+		for i := range lcs {
+			lcs[i] = make([]uint32, len(b)+1)
+		}
+		for i := 1; i <= len(a); i++ {
+			for j := 1; j <= len(b); j++ {
+				if a[i-1] == b[j-1] {
+					lcs[i][j] = lcs[i-1][j-1] + 1
+				} else if lcs[i-1][j] > lcs[i][j-1] {
+					lcs[i][j] = lcs[i-1][j]
+				} else {
+					lcs[i][j] = lcs[i][j-1]
+				}
+			}
+		}
+		length := int(lcs[len(a)][len(b)])
+		if opts.len {
+			c.WriteInt(length)
+			return
+		}
+
+		// Walk back from the ends of the strings the same way Redis does, so
+		// we pick the same LCS when there are several, and list the same
+		// ranges in the same order.
+		type lcsMatch struct {
+			aStart, aEnd, bStart, bEnd int
+		}
+		var (
+			res     = make([]byte, length)
+			k       = length
+			matches []lcsMatch
+			cur     *lcsMatch // the range we're extending backward, if any
+		)
+		endMatch := func() {
+			if cur.aEnd-cur.aStart+1 >= opts.minMatchLen {
+				matches = append(matches, *cur)
+			}
+			cur = nil
+		}
+		for i, j := len(a), len(b); i > 0 && j > 0; {
+			if a[i-1] == b[j-1] {
+				i--
+				j--
+				k--
+				res[k] = a[i]
+				if cur == nil {
+					cur = &lcsMatch{aEnd: i, bEnd: j}
+				}
+				cur.aStart, cur.bStart = i, j
+				continue
+			}
+			if cur != nil {
+				endMatch()
+			}
+			if lcs[i-1][j] > lcs[i][j-1] {
+				i--
+			} else {
+				j--
+			}
+		}
+		if cur != nil {
+			endMatch()
+		}
+
+		if !opts.idx {
+			c.WriteBulk(string(res))
+			return
+		}
+		c.WriteMapLen(2)
+		c.WriteBulk("matches")
+		c.WriteLen(len(matches))
+		for _, match := range matches {
+			if opts.withMatchLen {
+				c.WriteLen(3)
+			} else {
+				c.WriteLen(2)
+			}
+			c.WriteLen(2)
+			c.WriteInt(match.aStart)
+			c.WriteInt(match.aEnd)
+			c.WriteLen(2)
+			c.WriteInt(match.bStart)
+			c.WriteInt(match.bEnd)
+			if opts.withMatchLen {
+				c.WriteInt(match.aEnd - match.aStart + 1)
+			}
+		}
+		c.WriteBulk("len")
+		c.WriteInt(length)
 	})
 }
 
