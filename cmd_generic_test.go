@@ -761,6 +761,25 @@ func TestRestore(t *testing.T) {
 		equals(t, 10000*time.Millisecond, s.TTL("key-c"))
 	})
 
+	t.Run("replace clears the ttl", func(t *testing.T) {
+		s.Set("key-d", "value")
+		s.SetTTL("key-d", time.Hour)
+		mustOK(t, c, "RESTORE", "key-d", "0", "new-value", "REPLACE")
+
+		s.CheckGet(t, "key-d", "new-value")
+		equals(t, time.Duration(0), s.TTL("key-d"))
+	})
+
+	t.Run("restore with absolute ttl in the past", func(t *testing.T) {
+		s.SetTime(time.UnixMilli(1234567890))
+		s.Set("key-e", "value")
+		mustOK(t, c, "RESTORE", "key-e", "1234567890", "new-value", "ABSTTL", "REPLACE")
+		equals(t, false, s.Exists("key-e"))
+
+		mustOK(t, c, "RESTORE", "key-f", "1234567889", "value-f", "ABSTTL")
+		equals(t, false, s.Exists("key-f"))
+	})
+
 	t.Run("parse errors", func(t *testing.T) {
 		mustDo(t, c,
 			"RESTORE",
