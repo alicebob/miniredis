@@ -316,6 +316,8 @@ func TestHscan(t *testing.T) {
 		c.Do("HSCAN", "h", "0", "MATCH", "anoth*")
 		c.Do("HSCAN", "h", "0", "MATCH", "anoth*", "COUNT", "100")
 		c.Do("HSCAN", "h", "0", "COUNT", "100", "MATCH", "anoth*")
+		c.Do("HSCAN", "h", "0", "MATCH", "anoth*", "NOVALUES")
+		c.Do("HSCAN", "h", "0", "nOvAlUeS", "COUNT", "100", "MATCH", "key*")
 
 		// Can't really test multiple keys.
 		// c.Do("SET", "key2", "value2")
@@ -329,6 +331,7 @@ func TestHscan(t *testing.T) {
 		c.Error("syntax error", "HSCAN", "h", "0", "MATCH")
 		c.Error("syntax error", "HSCAN", "h", "0", "garbage")
 		c.Error("syntax error", "HSCAN", "h", "0", "COUNT", "12", "MATCH", "foo", "garbage")
+		c.Error("syntax error", "HSCAN", "h", "0", "NOVALUES", "garbage")
 		// c.Do("HSCAN", "nosuch", "0", "COUNT", "garbage")
 		c.Do("SET", "str", "1")
 		c.Error("wrong kind", "HSCAN", "str", "0")
