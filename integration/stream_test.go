@@ -1148,3 +1148,20 @@ func TestXackdelValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestStreamAddError(t *testing.T) {
+	skip(t)
+	testRaw(t, func(c *client) {
+		c.Error("Invalid stream ID", "XADD", "s", "+", "f", "v")
+		c.Error("must be greater than 0-0", "XADD", "s", "0-0", "f", "v")
+		c.Error("Invalid stream ID", "XADD", "s", "x", "f", "v")
+		c.Error("Invalid stream ID", "XADD", "s", "MINID", "x", "1-1", "f", "v")
+		c.Error("Invalid stream ID", "XADD", "s", "MINID", "=", "1-x", "1-1", "f", "v")
+		c.Do("EXISTS", "s")
+
+		c.Do("XADD", "s", "MINID", "2", "1-1", "f", "v")
+		c.Do("XLEN", "s")
+		c.Error("Invalid stream ID", "XADD", "s", "+", "f", "v")
+		c.Do("TYPE", "s")
+	})
+}
