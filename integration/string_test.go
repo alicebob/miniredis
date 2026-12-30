@@ -966,3 +966,102 @@ func TestStringCountersRejectNoncanonicalValues(t *testing.T) {
 		}
 	})
 }
+
+func TestBitfield(t *testing.T) {
+	skip(t)
+	testRaw(t, func(c *client) {
+		c.Do("BITFIELD", "mykey", "INCRBY", "i5", "100", "1", "GET", "u4", "0")
+		c.Do("GET", "mykey")
+		for i := 0; i < 5; i++ {
+			c.Do("BITFIELD", "counters", "INCRBY", "u2", "100", "1", "OVERFLOW", "SAT", "INCRBY", "u2", "102", "1")
+		}
+		c.Do("BITFIELD", "counters", "OVERFLOW", "FAIL", "INCRBY", "u2", "102", "1")
+		c.Do("GET", "counters")
+
+		c.Do("SET", "be", "\x01\x02\xff\x80")
+		c.Do("BITFIELD", "be", "GET", "u16", "0", "GET", "u4", "4", "GET", "u12", "4", "GET", "i3", "13", "GET", "i9", "16", "GET", "i64", "0", "GET", "u63", "1", "GET", "u8", "100")
+		c.Do("BITFIELD", "be", "GET", "u8", "#1", "GET", "i4", "#3", "GET", "i1", "#16")
+		c.Do("BITFIELD", "be")
+		c.Do("BITFIELD", "be", "OVERFLOW", "SAT")
+		c.Do("BITFIELD", "nosuch", "GET", "i64", "1000")
+		c.Do("EXISTS", "nosuch")
+
+		// SET, INCRBY, and every OVERFLOW mode
+		c.Do("BITFIELD", "s", "SET", "i8", "0", "127", "INCRBY", "i8", "0", "1", "GET", "i8", "0")
+		c.Do("BITFIELD", "s", "OVERFLOW", "SAT", "INCRBY", "i8", "0", "-1000", "INCRBY", "i8", "0", "1000")
+		c.Do("BITFIELD", "s", "OVERFLOW", "FAIL", "INCRBY", "i8", "0", "1", "INCRBY", "i8", "0", "-1", "GET", "i8", "0")
+		c.Do("BITFIELD", "s", "SET", "i8", "0", "200", "SET", "i8", "8", "-200", "GET", "i8", "0", "GET", "i8", "8")
+		c.Do("BITFIELD", "s", "overflow", "sat", "set", "i8", "0", "200", "set", "i8", "8", "-200", "get", "i8", "0", "get", "i8", "8")
+		c.Do("GET", "s")
+		c.Do("BITFIELD", "u", "SET", "u8", "0", "256", "SET", "u8", "8", "-1", "GET", "u8", "0", "GET", "u8", "8")
+		c.Do("BITFIELD", "u", "OVERFLOW", "SAT", "SET", "u8", "0", "300", "SET", "u8", "8", "-5", "INCRBY", "u8", "16", "-1")
+		c.Do("BITFIELD", "u", "OVERFLOW", "FAIL", "SET", "u8", "0", "256", "INCRBY", "u8", "8", "1", "INCRBY", "u8", "0", "-1")
+		c.Do("BITFIELD", "u", "OVERFLOW", "WRAP", "INCRBY", "u3", "0", "100", "INCRBY", "u3", "3", "-100")
+		c.Do("GET", "u")
+		c.Do("BITFIELD", "w", "SET", "i64", "0", "9223372036854775807", "INCRBY", "i64", "0", "1")
+		c.Do("BITFIELD", "w", "OVERFLOW", "SAT", "INCRBY", "i64", "0", "-1", "INCRBY", "i64", "0", "9223372036854775807", "INCRBY", "i64", "0", "9223372036854775807", "INCRBY", "i64", "0", "9223372036854775807")
+		c.Do("BITFIELD", "w", "OVERFLOW", "FAIL", "INCRBY", "i64", "0", "1", "INCRBY", "i64", "0", "-9223372036854775808")
+		c.Do("BITFIELD", "w2", "SET", "u63", "1", "9223372036854775807", "INCRBY", "u63", "1", "1", "OVERFLOW", "SAT", "INCRBY", "u63", "1", "-1", "INCRBY", "u63", "1", "-9223372036854775808")
+		c.Do("GET", "w")
+		c.Do("GET", "w2")
+
+		// growing
+		c.Do("BITFIELD", "grow", "SET", "u4", "20", "15")
+		c.Do("GET", "grow")
+		c.Do("BITFIELD", "fail", "OVERFLOW", "FAIL", "SET", "u2", "8", "5")
+		c.Do("GET", "fail")
+		c.Do("SET", "ttl", "a", "EX", "100")
+		c.Do("BITFIELD", "ttl", "SET", "u8", "8", "98")
+		c.Do("GET", "ttl")
+		c.DoApprox(2, "TTL", "ttl")
+
+		// BITFIELD_RO
+		c.Do("BITFIELD_RO", "be", "GET", "u8", "0", "GET", "i4", "#1")
+		c.Do("BITFIELD_RO", "be")
+		c.Do("BITFIELD_RO", "nosuch", "GET", "u8", "0")
+		c.ErrorTheSame("ERR BITFIELD_RO only supports the GET subcommand", "BITFIELD_RO", "be", "GET", "u8", "0", "SET", "u8", "0", "1")
+		c.ErrorTheSame("ERR BITFIELD_RO only supports the GET subcommand", "BITFIELD_RO", "new", "INCRBY", "u8", "0", "1")
+		c.Do("EXISTS", "new")
+
+		// errors
+		c.Error("wrong number", "BITFIELD")
+		c.Error("wrong number", "BITFIELD_RO")
+		for _, typ := range []string{"u64", "i65", "i0", "u", "x8", "I8", "u-1", "u+8", "u08"} {
+			c.ErrorTheSame("ERR Invalid bitfield type. Use something like i16 u8. Note that u64 is not supported but i64 is.", "BITFIELD", "k", "GET", typ, "0")
+		}
+		for _, offset := range []string{"-1", "abc", "#-1", "#", "+1", "01", "-0", "4294967296", "#536870912"} {
+			c.ErrorTheSame("ERR bit offset is not an integer or out of range", "BITFIELD", "k", "GET", "u8", offset)
+		}
+		c.ErrorTheSame("ERR Invalid OVERFLOW type specified", "BITFIELD", "k", "OVERFLOW", "FOO")
+		for _, args := range [][]string{{"FOO"}, {"GET", "u8"}, {"SET", "u8", "0"}, {"INCRBY", "u8", "0"}, {"OVERFLOW"}, {"GET", "u8", "0", "EXTRA"}} {
+			c.ErrorTheSame("ERR syntax error", "BITFIELD", append([]string{"k"}, args...)...)
+		}
+		for _, value := range []string{"abc", "+1", "01", "-0", "1.0", "9223372036854775808"} {
+			c.ErrorTheSame("ERR value is not an integer or out of range", "BITFIELD", "k", "SET", "u8", "0", value)
+		}
+		c.Error("Invalid bitfield type", "BITFIELD", "k", "SET", "u8", "0", "1", "GET", "u64", "0")
+		c.Do("EXISTS", "k")
+
+		c.Do("RPUSH", "list", "x")
+		c.Error("wrong kind", "BITFIELD", "list", "GET", "u8", "0")
+		c.Error("wrong kind", "BITFIELD", "list", "SET", "u8", "0", "1")
+		c.Error("wrong kind", "BITFIELD", "list")
+		c.Error("wrong kind", "BITFIELD_RO", "list", "GET", "u8", "0")
+		c.ErrorTheSame("ERR BITFIELD_RO only supports the GET subcommand", "BITFIELD_RO", "list", "SET", "u8", "0", "1")
+
+		// in a transaction
+		c.Do("MULTI")
+		c.Do("BITFIELD", "tx", "SET", "u8", "0", "65")
+		c.Do("BITFIELD", "tx", "GET", "u64", "0")
+		c.Do("BITFIELD_RO", "tx", "GET", "u8", "0")
+		c.Do("EXEC")
+
+		// from Lua
+		c.Do("EVAL", `return redis.call("BITFIELD", KEYS[1], "INCRBY", "u8", "0", "1", "OVERFLOW", "FAIL", "SET", "u1", "0", "2")`, "1", "lua")
+		c.Do("EVAL_RO", `return redis.call("BITFIELD_RO", KEYS[1], "GET", "u8", "0")`, "1", "lua")
+	})
+
+	testRESP3(t, func(c *client) {
+		c.Do("BITFIELD", "k", "OVERFLOW", "FAIL", "SET", "u1", "0", "2", "GET", "u1", "0")
+	})
+}

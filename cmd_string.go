@@ -21,6 +21,8 @@ const maxStringLength = 512 * 1024 * 1024
 func commandsString(m *Miniredis) {
 	m.srv.Register("APPEND", m.cmdAppend)
 	m.srv.Register("BITCOUNT", m.cmdBitcount, server.ReadOnlyOption())
+	m.srv.Register("BITFIELD", m.cmdBitfield)
+	m.srv.Register("BITFIELD_RO", m.cmdBitfieldRO, server.ReadOnlyOption())
 	m.srv.Register("BITOP", m.cmdBitop)
 	m.srv.Register("BITPOS", m.cmdBitpos, server.ReadOnlyOption())
 	m.srv.Register("DECRBY", m.cmdDecrby)
@@ -1079,6 +1081,76 @@ func (m *Miniredis) cmdBitpos(c *server.Peer, cmd string, args []string) {
 			pos = start*8 + len(value)*8
 		}
 		c.WriteInt(pos)
+	})
+}
+
+// BITFIELD
+func (m *Miniredis) cmdBitfield(c *server.Peer, cmd string, args []string) {
+	m.bitfield(c, cmd, args, false)
+}
+
+// BITFIELD_RO
+func (m *Miniredis) cmdBitfieldRO(c *server.Peer, cmd string, args []string) {
+	m.bitfield(c, cmd, args, true)
+}
+
+func (m *Miniredis) bitfield(c *server.Peer, cmd string, args []string, roCmd bool) {
+	if !m.isValidCMD(c, cmd, args, atLeast(1)) {
+		return
+	}
+	key := args[0]
+
+	withTx(m, c, func(c *server.Peer, ctx *connCtx) {
+		ops, readonly, errMsg := parseBitfield(args[1:])
+		if errMsg != "" {
+			c.WriteError(errMsg)
+			return
+		}
+
+		// Same order as Redis: BITFIELD_RO rejects writes before it looks at
+		// the key.
+		if !readonly && roCmd {
+			c.WriteError(msgBitfieldRO)
+			return
+		}
+		db := m.db(ctx.selectedDB)
+		if t, ok := db.keys[key]; ok && t != keyTypeString {
+			c.WriteError(msgWrongType)
+			return
+		}
+
+		value := []byte(db.stringKeys[key])
+		grown := false
+		if !readonly {
+			// As in Redis, grow the string to the highest bit any SET or
+			// INCRBY could write, even when OVERFLOW FAIL skips the write.
+			var highest uint64
+			for _, op := range ops {
+				if op.opcode != bitfieldGet && op.offset+uint64(op.bits)-1 > highest {
+					highest = op.offset + uint64(op.bits) - 1
+				}
+			}
+			if need := int(highest>>3) + 1; need > len(value) {
+				nv := make([]byte, need)
+				copy(nv, value)
+				value = nv
+				grown = true
+			}
+		}
+
+		res, changed := runBitfield(value, ops)
+		if grown || changed {
+			db.stringSet(key, string(value))
+		}
+
+		c.WriteLen(len(res))
+		for _, r := range res {
+			if r.failed {
+				c.WriteNull()
+			} else {
+				c.WriteInt64(r.value)
+			}
+		}
 	})
 }
 

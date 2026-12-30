@@ -76,6 +76,8 @@ Implemented commands:
  - String keys
    - APPEND
    - BITCOUNT
+   - BITFIELD
+   - BITFIELD_RO
    - BITOP
    - BITPOS
    - DECR
