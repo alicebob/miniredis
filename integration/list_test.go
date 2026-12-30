@@ -170,6 +170,9 @@ func TestLpos(t *testing.T) {
 	testRaw(t, func(c *client) {
 		c.Do("LPOS", "missing", "value")
 		c.Do("LPOS", "missing", "value", "RANK", "-1")
+		c.Do("RPUSH", "huge", "a", "b", "a")
+		c.Do("LPOS", "huge", "a", "COUNT", "4294967296")
+		c.Do("LPOS", "huge", "a", "COUNT", "9223372036854775807", "RANK", "-1")
 		for _, count := range []string{"0", "1", "3"} {
 			c.Do("LPOS", "missing", "value", "COUNT", count)
 			c.Do("LPOS", "missing", "value", "RANK", "-1", "COUNT", count, "MAXLEN", "2")

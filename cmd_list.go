@@ -164,8 +164,9 @@ func (m *Miniredis) cmdLpos(c *server.Peer, cmd string, args []string) {
 		c.WriteError(msgSyntaxError)
 		return
 	}
-	rank, count := 1, 1 // Default values
-	var maxlen int      // Default value is the list length (see below)
+	rank := 1         // Default value
+	count := int64(1) // Default value. 64 bits, also on 32-bit platforms.
+	var maxlen int    // Default value is the list length (see below)
 	var countSpecified, maxlenSpecified bool
 	if len(args) > 2 {
 		for i := 2; i < len(args); i++ {
@@ -186,7 +187,7 @@ func (m *Miniredis) cmdLpos(c *server.Peer, cmd string, args []string) {
 					}
 				case "count":
 					countSpecified = true
-					if count, err = strconv.Atoi(val); err != nil || count < 0 {
+					if count, err = strconv.ParseInt(val, 10, 64); err != nil || count < 0 {
 						setDirty(c)
 						c.WriteError(msgCountIsNegative)
 						return
@@ -254,8 +255,15 @@ func (m *Miniredis) cmdLpos(c *server.Peer, cmd string, args []string) {
 			}
 		}
 
-		var currentRank, currentCount int
-		vals := make([]int, 0, count)
+		var currentRank int
+		var currentCount int64
+		// COUNT is only an upper bound, which can be anything up to
+		// MaxInt64. There can't be more matches than elements.
+		size := len(l)
+		if count != 0 && count < int64(size) {
+			size = int(count)
+		}
+		vals := make([]int, 0, size)
 		iterate(func(i int, e string) bool {
 			if e == element {
 				currentRank++
