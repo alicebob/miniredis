@@ -755,9 +755,7 @@ func (m *Miniredis) cmdZlexcount(c *server.Peer, cmd string, args []string) {
 	}
 
 	withTx(m, c, func(c *server.Peer, ctx *connCtx) {
-		min, minIncl, minErr := parseLexrange(opts.Min)
-		max, maxIncl, maxErr := parseLexrange(opts.Max)
-		if minErr != nil || maxErr != nil {
+		if !validLexBound(opts.Min) || !validLexBound(opts.Max) {
 			c.WriteError(msgInvalidRangeItem)
 			return
 		}
@@ -777,7 +775,7 @@ func (m *Miniredis) cmdZlexcount(c *server.Peer, cmd string, args []string) {
 		members := db.ssetMembers(opts.Key)
 		// Just key sort. If scores are not the same we don't care.
 		sort.Strings(members)
-		members = withLexRange(members, min, minIncl, max, maxIncl)
+		members = withLexRange(members, opts.Min, opts.Max)
 
 		c.WriteInt(len(members))
 	})
@@ -1104,9 +1102,7 @@ func (m *Miniredis) cmdZremrangebylex(c *server.Peer, cmd string, args []string)
 	}
 
 	withTx(m, c, func(c *server.Peer, ctx *connCtx) {
-		min, minIncl, minErr := parseLexrange(opts.Min)
-		max, maxIncl, maxErr := parseLexrange(opts.Max)
-		if minErr != nil || maxErr != nil {
+		if !validLexBound(opts.Min) || !validLexBound(opts.Max) {
 			c.WriteError(msgInvalidRangeItem)
 			return
 		}
@@ -1126,7 +1122,7 @@ func (m *Miniredis) cmdZremrangebylex(c *server.Peer, cmd string, args []string)
 		members := db.ssetMembers(opts.Key)
 		// Just key sort. If scores are not the same we don't care.
 		sort.Strings(members)
-		members = withLexRange(members, min, minIncl, max, maxIncl)
+		members = withLexRange(members, opts.Min, opts.Max)
 
 		for _, el := range members {
 			db.ssetRem(opts.Key, el)
@@ -1351,12 +1347,19 @@ checkmax:
 	return members
 }
 
-// withLexRange limits a list of sorted set elements.
-func withLexRange(members []string, min string, minIncl bool, max string, maxIncl bool) []string {
+func validLexBound(s string) bool {
+	return s == "+" || s == "-" || strings.HasPrefix(s, "[") || strings.HasPrefix(s, "(")
+}
+
+// withLexRange limits a list of sorted set elements. Only bare signs denote
+// infinity, so check for them before stripping the '[' or '(' prefix.
+func withLexRange(members []string, min, max string) []string {
 	if max == "-" || min == "+" {
 		return nil
 	}
 	if min != "-" {
+		minIncl := min[0] == '['
+		min = min[1:]
 		found := false
 		if minIncl {
 			for i, m := range members {
@@ -1381,6 +1384,8 @@ func withLexRange(members []string, min string, minIncl bool, max string, maxInc
 		}
 	}
 	if max != "+" {
+		maxIncl := max[0] == '['
+		max = max[1:]
 		if maxIncl {
 			for i, m := range members {
 				if m > max {
@@ -2264,9 +2269,7 @@ func runRangeByLex(m *Miniredis, c *server.Peer, cctx *connCtx, opts optsRangeBy
 			return
 		}
 	}
-	min, minIncl, minErr := parseLexrange(opts.Min)
-	max, maxIncl, maxErr := parseLexrange(opts.Max)
-	if minErr != nil || maxErr != nil {
+	if !validLexBound(opts.Min) || !validLexBound(opts.Max) {
 		c.WriteError(msgInvalidRangeItem)
 		return
 	}
@@ -2287,10 +2290,9 @@ func runRangeByLex(m *Miniredis, c *server.Peer, cctx *connCtx, opts optsRangeBy
 	// Just key sort. If scores are not the same we don't care.
 	sort.Strings(members)
 	if opts.Reverse {
-		min, max = max, min
-		minIncl, maxIncl = maxIncl, minIncl
+		opts.Min, opts.Max = opts.Max, opts.Min
 	}
-	members = withLexRange(members, min, minIncl, max, maxIncl)
+	members = withLexRange(members, opts.Min, opts.Max)
 	if opts.Reverse {
 		reverseSlice(members)
 	}
@@ -2317,27 +2319,5 @@ func runRangeByLex(m *Miniredis, c *server.Peer, cctx *connCtx, opts optsRangeBy
 	c.WriteLen(len(members))
 	for _, el := range members {
 		c.WriteBulk(el)
-	}
-}
-
-// optLexrange handles ZRANGE{,BYLEX} ranges. They start with '[', '(', or are
-// '+' or '-'.
-// Sets destValue and destInclusive. destValue can be '+' or '-'.
-func parseLexrange(s string) (string, bool, error) {
-	if len(s) == 0 {
-		return "", false, errors.New(msgInvalidRangeItem)
-	}
-
-	if s == "+" || s == "-" {
-		return s, false, nil
-	}
-
-	switch s[0] {
-	case '(':
-		return s[1:], false, nil
-	case '[':
-		return s[1:], true, nil
-	default:
-		return "", false, errors.New(msgInvalidRangeItem)
 	}
 }

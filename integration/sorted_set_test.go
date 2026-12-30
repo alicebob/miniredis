@@ -407,6 +407,10 @@ func TestSortedSetRemRangeByLex(t *testing.T) {
 		c.Do("ZREMRANGEBYLEX", "z", "-", "+")
 		c.Do("ZRANGEBYLEX", "z", "-", "+")
 
+		c.Do("ZADD", "signs", "0", "+", "0", "-", "0", "a")
+		c.Do("ZREMRANGEBYLEX", "signs", "-", "[+")
+		c.Do("ZRANGE", "signs", "0", "-1")
+
 		// failure cases
 		c.Error("wrong number", "ZREMRANGEBYLEX")
 		c.Error("wrong number", "ZREMRANGEBYLEX", "key")
@@ -662,6 +666,13 @@ func TestSortedSetRangeByLex(t *testing.T) {
 		c.Do("ZRANGEBYLEX", "z", "(z", "+")
 		c.Do("ZREVRANGEBYLEX", "z", "+", "(z")
 		c.Do("ZLEXCOUNT", "z", "(z", "+")
+
+		c.Do("ZADD", "signs", "0", "!", "0", "+", "0", "-", "0", "a")
+		c.Do("ZRANGE", "signs", "[+", "[+", "BYLEX")
+		c.Do("ZRANGE", "signs", "[-", "[+", "BYLEX", "REV")
+		c.Do("ZRANGEBYLEX", "signs", "(-", "+")
+		c.Do("ZREVRANGEBYLEX", "signs", "(+", "-")
+		c.Do("ZLEXCOUNT", "signs", "[-", "[-")
 
 		// failure cases
 		c.Error("wrong number", "ZRANGEBYLEX")
