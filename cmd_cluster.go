@@ -56,9 +56,37 @@ func (m *Miniredis) cmdClusterSlots(c *server.Peer, cmd string, args []string) {
 
 // CLUSTER KEYSLOT
 func (m *Miniredis) cmdClusterKeySlot(c *server.Peer, cmd string, args []string) {
+	if len(args) != 2 {
+		setDirty(c)
+		c.WriteError("ERR wrong number of arguments for 'cluster|keyslot' command")
+		return
+	}
 	withTx(m, c, func(c *server.Peer, ctx *connCtx) {
-		c.WriteInt(163)
+		c.WriteInt(keySlot(args[1]))
 	})
+}
+
+// keySlot returns the Redis Cluster hash slot for key: the CRC16/XMODEM
+// checksum of the key (or of its hash tag, the part between the first '{'
+// and the next '}' when that part is non-empty), modulo 16384.
+func keySlot(key string) int {
+	if start := strings.IndexByte(key, '{'); start >= 0 {
+		if end := strings.IndexByte(key[start+1:], '}'); end > 0 {
+			key = key[start+1 : start+1+end]
+		}
+	}
+	crc := 0
+	for i := 0; i < len(key); i++ {
+		crc ^= int(key[i]) << 8
+		for bit := 0; bit < 8; bit++ {
+			if crc&0x8000 != 0 {
+				crc = (crc<<1 ^ 0x1021) & 0xffff
+			} else {
+				crc = crc << 1 & 0xffff
+			}
+		}
+	}
+	return crc % 16384
 }
 
 // CLUSTER NODES

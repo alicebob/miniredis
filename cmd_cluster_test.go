@@ -74,9 +74,29 @@ func TestCluster(t *testing.T) {
 	})
 
 	t.Run("keyslot", func(t *testing.T) {
+		for key, slot := range map[string]int{
+			"foo":                  12182,
+			"123456789":            12739,
+			"{test_key}":           15118,
+			"test_key":             15118,
+			"{user1000}.followers": 3443,
+			"{user1000}.following": 3443,
+			"{}":                   15257, // empty hash tag: hash the whole key
+			"{a}{b}":               15495, // first hash tag wins
+			"":                     0,
+		} {
+			mustDo(t, c,
+				"CLUSTER", "keyslot", key,
+				proto.Int(slot),
+			)
+		}
 		mustDo(t, c,
-			"CLUSTER", "keyslot", "{test_key}",
-			proto.Int(163),
+			"CLUSTER", "keyslot",
+			proto.Error("ERR wrong number of arguments for 'cluster|keyslot' command"),
+		)
+		mustDo(t, c,
+			"CLUSTER", "keyslot", "a", "b",
+			proto.Error("ERR wrong number of arguments for 'cluster|keyslot' command"),
 		)
 	})
 }
