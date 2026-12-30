@@ -19,6 +19,7 @@ func Preload(L *lua.LState) {
 func Loader(L *lua.LState) int {
 	t := L.NewTable()
 	L.SetFuncs(t, api)
+	t.RawSetString("null", null(L))
 	L.Push(t)
 	return 1
 }
@@ -26,6 +27,22 @@ func Loader(L *lua.LState) int {
 var api = map[string]lua.LGFunction{
 	"decode": apiDecode,
 	"encode": apiEncode,
+}
+
+// nullValue marks the userdata which is the Lua value for a JSON null.
+type nullValue struct{}
+
+// null returns the Lua value for a JSON null. It can't be nil, since setting a
+// table field to nil removes the field. Every Lua state has its own.
+func null(L *lua.LState) lua.LValue {
+	const key = "cjson.null"
+	if v := L.G.Registry.RawGetString(key); v != lua.LNil {
+		return v
+	}
+	ud := L.NewUserData()
+	ud.Value = nullValue{}
+	L.G.Registry.RawSetString(key, ud)
+	return ud
 }
 
 func apiDecode(L *lua.LState) int {
@@ -94,6 +111,11 @@ func (j jsonValue) MarshalJSON() (data []byte, err error) {
 	case lua.LNumber:
 		data, err = json.Marshal(float64(converted))
 	case *lua.LNilType:
+		data = []byte(`null`)
+	case *lua.LUserData:
+		if _, ok := converted.Value.(nullValue); !ok {
+			return nil, invalidTypeError(converted.Type())
+		}
 		data = []byte(`null`)
 	case lua.LString:
 		data, err = json.Marshal(string(converted))
@@ -182,7 +204,7 @@ func DecodeValue(L *lua.LState, value interface{}) lua.LValue {
 		}
 		return tbl
 	case nil:
-		return lua.LNil
+		return null(L)
 	}
 
 	return lua.LNil
