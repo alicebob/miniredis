@@ -173,6 +173,19 @@ func TestGeo(t *testing.T) {
 			proto.Strings("Catania", "Palermo"),
 		)
 
+		// it's the nearest ones, also without ASC
+		mustDo(t, c,
+			"GEORADIUS", "Sicily", "15", "37", "200", "km", "COUNT", "1",
+			proto.Strings("Catania"),
+		)
+		must1(t, c,
+			"GEORADIUS", "Sicily", "15", "37", "200", "km", "COUNT", "1", "STORE", "nearest",
+		)
+		mustDo(t, c,
+			"ZRANGE", "nearest", "0", "-1",
+			proto.Strings("Catania"),
+		)
+
 		mustDo(t, c,
 			"GEORADIUS", "Sicily", "15", "37", "200", "km", "COUNT",
 			proto.Error("ERR syntax error"),
@@ -368,6 +381,12 @@ func TestGeobymember(t *testing.T) {
 		mustDo(t, c,
 			"GEORADIUSBYMEMBER", "Sicily", "Palermo", "200", "km", "ASC", "COUNT", "99",
 			proto.Strings("Palermo", "Catania"),
+		)
+
+		// it's the nearest ones, also without ASC
+		mustDo(t, c,
+			"GEORADIUSBYMEMBER", "Sicily", "Catania", "200", "km", "COUNT", "1",
+			proto.Strings("Catania"),
 		)
 
 		mustDo(t, c,
