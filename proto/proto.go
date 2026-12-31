@@ -187,14 +187,19 @@ func Read(r *bufio.Reader) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if length <= 0 {
+			return line, nil
+		}
+		var reply strings.Builder
+		reply.WriteString(line)
 		for i := 0; i < length; i++ {
 			next, err := Read(r)
 			if err != nil {
 				return "", err
 			}
-			line += next
+			reply.WriteString(next)
 		}
-		return line, nil
+		return reply.String(), nil
 	case '%':
 		// maps are: `%3\r\n...`
 		length, err := strconv.Atoi(line[1 : len(line)-2])
