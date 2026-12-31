@@ -870,11 +870,14 @@ func TestStreamGroupCreate(t *testing.T) {
 	mustDo(t, c, "XADD", "planets", "2-0", "name", "Venus", proto.String("2-0"))
 
 	t.Run("full IDs", func(t *testing.T) {
-		for id, want := range map[string]string{
-			"0":    "0-0",
-			"1":    "1-0",
-			"01-0": "1-0",
-			"2-1":  "2-1",
+		for id, want := range map[string]struct {
+			id  string
+			lag int
+		}{
+			"0":    {"0-0", 2},
+			"1":    {"1-0", 1},
+			"01-0": {"1-0", 1},
+			"2-1":  {"2-1", 0},
 		} {
 			mustOK(t, c, "XGROUP", "CREATE", "planets", "processing", id)
 			mustDo(t, c,
@@ -884,9 +887,9 @@ func TestStreamGroupCreate(t *testing.T) {
 						proto.String("name"), proto.String("processing"),
 						proto.String("consumers"), proto.Int(0),
 						proto.String("pending"), proto.Int(0),
-						proto.String("last-delivered-id"), proto.String(want),
+						proto.String("last-delivered-id"), proto.String(want.id),
 						proto.String("entries-read"), proto.Nil,
-						proto.String("lag"), proto.Int(2),
+						proto.String("lag"), proto.Int(want.lag),
 					),
 				),
 			)
@@ -1005,7 +1008,7 @@ func TestStreamReadGroup(t *testing.T) {
 				proto.String("pending"), proto.Int(1),
 				proto.String("last-delivered-id"), proto.String("0-1"),
 				proto.String("entries-read"), proto.Nil,
-				proto.String("lag"), proto.Int(1),
+				proto.String("lag"), proto.Int(0),
 			),
 		),
 	)
@@ -1208,7 +1211,7 @@ func TestStreamDeletedLastID(t *testing.T) {
 				proto.String("pending"), proto.Int(0),
 				proto.String("last-delivered-id"), proto.String("2-0"),
 				proto.String("entries-read"), proto.Nil,
-				proto.String("lag"), proto.Int(1),
+				proto.String("lag"), proto.Int(0),
 			),
 		),
 	)
@@ -1288,7 +1291,7 @@ func TestStreamAck(t *testing.T) {
 				proto.String("pending"), proto.Int(0),
 				proto.String("last-delivered-id"), proto.String("0-1"),
 				proto.String("entries-read"), proto.Nil,
-				proto.String("lag"), proto.Int(1),
+				proto.String("lag"), proto.Int(0),
 			),
 		),
 	)
@@ -1884,7 +1887,7 @@ func TestStreamAutoClaim(t *testing.T) {
 				proto.String("pending"), proto.Int(0),
 				proto.String("last-delivered-id"), proto.String("0-2"),
 				proto.String("entries-read"), proto.Nil,
-				proto.String("lag"), proto.Int(2),
+				proto.String("lag"), proto.Int(0),
 			),
 		),
 	)
