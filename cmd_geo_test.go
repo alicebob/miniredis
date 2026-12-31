@@ -465,3 +465,28 @@ func TestGeoaddNaN(t *testing.T) {
 		}
 	}
 }
+
+func TestGeoSearchNaN(t *testing.T) {
+	_, c := runWithClient(t)
+	must1(t, c, "GEOADD", "Sicily", "13.361389", "38.115556", "Palermo")
+
+	// GEORADIUS and GEORADIUSBYMEMBER report invalid floats the same way
+	// they report other unparsable arguments.
+	for _, args := range [][]string{
+		{"GEORADIUS", "Sicily", "NaN", "38", "200", "km"},
+		{"GEORADIUS", "Sicily", "13", "NaN", "200", "km"},
+		{"GEORADIUS", "Sicily", "13", "38", "NaN", "km"},
+		{"GEORADIUSBYMEMBER", "Sicily", "Palermo", "NaN", "km"},
+	} {
+		mustDo(t, c, append(args, proto.Error(errWrongNumber(args[0])))...)
+	}
+	for _, args := range [][]string{
+		{"GEOSEARCH", "Sicily", "FROMLONLAT", "NaN", "38", "BYRADIUS", "200", "km"},
+		{"GEOSEARCH", "Sicily", "FROMLONLAT", "13", "NaN", "BYRADIUS", "200", "km"},
+		{"GEOSEARCH", "Sicily", "FROMLONLAT", "13", "38", "BYRADIUS", "NaN", "km"},
+		{"GEOSEARCH", "Sicily", "FROMLONLAT", "13", "38", "BYBOX", "NaN", "100", "km"},
+		{"GEOSEARCH", "Sicily", "FROMLONLAT", "13", "38", "BYBOX", "100", "NaN", "km"},
+	} {
+		mustDo(t, c, append(args, proto.Error("ERR value is not a valid float"))...)
+	}
+}

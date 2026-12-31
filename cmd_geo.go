@@ -179,19 +179,19 @@ func (m *Miniredis) cmdGeoradius(c *server.Peer, cmd string, args []string) {
 
 	key := args[0]
 	longitude, err := strconv.ParseFloat(args[1], 64)
-	if err != nil {
+	if err != nil || math.IsNaN(longitude) {
 		setDirty(c)
 		c.WriteError(errWrongNumber(cmd))
 		return
 	}
 	latitude, err := strconv.ParseFloat(args[2], 64)
-	if err != nil {
+	if err != nil || math.IsNaN(latitude) {
 		setDirty(c)
 		c.WriteError(errWrongNumber(cmd))
 		return
 	}
 	radius, err := strconv.ParseFloat(args[3], 64)
-	if err != nil || radius < 0 {
+	if err != nil || math.IsNaN(radius) || radius < 0 {
 		setDirty(c)
 		c.WriteError(errWrongNumber(cmd))
 		return
@@ -376,7 +376,7 @@ func (m *Miniredis) cmdGeoradiusbymember(c *server.Peer, cmd string, args []stri
 	}
 
 	r, err := strconv.ParseFloat(args[2], 64)
-	if err != nil || r < 0 {
+	if err != nil || math.IsNaN(r) || r < 0 {
 		setDirty(c)
 		c.WriteError(errWrongNumber(cmd))
 		return
@@ -594,13 +594,13 @@ func (m *Miniredis) cmdGeosearch(c *server.Peer, cmd string, args []string) {
 				return
 			}
 			longitude, err := strconv.ParseFloat(args[0], 64)
-			if err != nil {
+			if err != nil || math.IsNaN(longitude) {
 				setDirty(c)
 				c.WriteError("ERR value is not a valid float")
 				return
 			}
 			latitude, err := strconv.ParseFloat(args[1], 64)
-			if err != nil {
+			if err != nil || math.IsNaN(latitude) {
 				setDirty(c)
 				c.WriteError("ERR value is not a valid float")
 				return
@@ -616,7 +616,7 @@ func (m *Miniredis) cmdGeosearch(c *server.Peer, cmd string, args []string) {
 				return
 			}
 			radius, err := strconv.ParseFloat(args[0], 64)
-			if err != nil || radius < 0 {
+			if err != nil || math.IsNaN(radius) || radius < 0 {
 				setDirty(c)
 				c.WriteError("ERR value is not a valid float")
 				return
@@ -638,13 +638,13 @@ func (m *Miniredis) cmdGeosearch(c *server.Peer, cmd string, args []string) {
 				return
 			}
 			width, err := strconv.ParseFloat(args[0], 64)
-			if err != nil || width < 0 {
+			if err != nil || math.IsNaN(width) || width < 0 {
 				setDirty(c)
 				c.WriteError("ERR value is not a valid float")
 				return
 			}
 			height, err := strconv.ParseFloat(args[1], 64)
-			if err != nil || height < 0 {
+			if err != nil || math.IsNaN(height) || height < 0 {
 				setDirty(c)
 				c.WriteError("ERR value is not a valid float")
 				return
