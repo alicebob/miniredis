@@ -2083,3 +2083,26 @@ func TestLposHugeCount(t *testing.T) {
 		mustDo(t, c, "LPOS", "l", "nosuch", "COUNT", count, proto.Ints())
 	}
 }
+
+func BenchmarkLrangeReply(b *testing.B) {
+	m := NewMiniRedis()
+	defer m.Close()
+	conn, err := m.Dial()
+	if err != nil {
+		b.Fatal(err)
+	}
+	c := proto.NewClient(conn)
+	defer c.Close()
+	for i := 0; i < 100; i++ {
+		if _, err := m.RPush("jobs", "job:process-invoice"); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		reply, err := c.Do("LRANGE", "jobs", "0", "99")
+		if err != nil || !strings.HasPrefix(reply, "*100\r\n") {
+			b.Fatalf("LRANGE: %q, %v", reply, err)
+		}
+	}
+}
