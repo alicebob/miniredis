@@ -144,6 +144,29 @@ func TestAuth(t *testing.T) {
 	})
 }
 
+func TestHelloSetName(t *testing.T) {
+	skip(t)
+	testRaw(t, func(c *client) {
+		c.DoLoosely("HELLO", "3", "SETNAME", "hello-client")
+		c.Do("CLIENT", "GETNAME")
+
+		c.DoLoosely("HELLO", "2")
+		c.Do("CLIENT", "GETNAME")
+		c.Error("contain spaces", "HELLO", "3", "SETNAME", "bad\tname")
+		c.Do("CLIENT", "GETNAME")
+
+		c.DoLoosely("HELLO", "2", "SETNAME", "")
+		c.Do("CLIENT", "GETNAME")
+	})
+
+	testAuth(t, "secret", func(c *client) {
+		c.DoLoosely("HELLO", "3", "AUTH", "default", "secret", "SETNAME", "authenticated")
+		c.Do("CLIENT", "GETNAME")
+		c.Error("invalid", "HELLO", "3", "AUTH", "default", "wrong", "SETNAME", "replacement")
+		c.Do("CLIENT", "GETNAME")
+	})
+}
+
 func TestHello(t *testing.T) {
 	skip(t)
 	testRaw(t,

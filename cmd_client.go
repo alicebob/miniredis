@@ -33,6 +33,14 @@ func (m *Miniredis) cmdClient(c *server.Peer, cmd string, args []string) {
 	})
 }
 
+const msgInvalidClientName = "ERR Client names cannot contain spaces, newlines or special characters."
+
+func validClientName(name string) bool {
+	return strings.IndexFunc(name, func(r rune) bool {
+		return r < '!' || r > '~'
+	}) == -1
+}
+
 // CLIENT SETNAME
 func (m *Miniredis) cmdClientSetName(c *server.Peer, args []string) {
 	if len(args) != 1 {
@@ -42,11 +50,10 @@ func (m *Miniredis) cmdClientSetName(c *server.Peer, args []string) {
 	}
 
 	name := args[0]
-	if strings.ContainsAny(name, " \n") {
+	if !validClientName(name) {
 		setDirty(c)
-		c.WriteError("ERR Client names cannot contain spaces, newlines or special characters.")
+		c.WriteError(msgInvalidClientName)
 		return
-
 	}
 	c.ClientName = name
 	c.WriteOK()
