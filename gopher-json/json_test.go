@@ -18,17 +18,17 @@ func TestSimple(t *testing.T) {
 	assert(json.encode(1) == "1")
 	assert(json.encode(-10) == "-10")
 	assert(json.encode(nil) == "null")
-	assert(json.encode({}) == "[]")
+	assert(json.encode({}) == "{}")
 	assert(json.encode({1, 2, 3}) == "[1,2,3]")
+	assert(json.encode({1, 2, [5] = 3}) == "[1,2,null,null,3]")
 
-	local _, err = json.encode({1, 2, [10] = 3})
+	local _, err = json.encode({1, 2, [11] = 3})
 	assert(string.find(err, "sparse array"))
 
-	local _, err = json.encode({1, 2, 3, name = "Tim"})
-	assert(string.find(err, "mixed or invalid key types"))
+	assert(json.encode({1, name = "Tim"}) == '{"1":1,"name":"Tim"}')
 
 	local _, err = json.encode({name = "Tim", [false] = 123})
-	assert(string.find(err, "mixed or invalid key types"))
+	assert(string.find(err, "invalid key types"))
 
 	local obj = {"a",1,"b",2,"c",3}
 	local jsonStr = json.encode(obj)
