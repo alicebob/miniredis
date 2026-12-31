@@ -70,6 +70,7 @@ type Miniredis struct {
 	clockTTL    bool      // decrease TTLs as the clock advances
 	lastTick    time.Time // last time TTLs were advanced, if clockTTL is set
 	subscribers map[*Subscriber]struct{}
+	notifyFlags string // supported notify-keyspace-events flags: K, E, x
 	rand        *rand.Rand
 	Ctx         context.Context
 	CtxCancel   context.CancelFunc
