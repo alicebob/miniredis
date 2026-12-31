@@ -3529,3 +3529,105 @@ func TestZaddRepeatedMembers(t *testing.T) {
 		})
 	}
 }
+
+// Test ZRANGESTORE
+func TestSortedSetRangeStore(t *testing.T) {
+	s, c := runWithClient(t)
+
+	s.ZAdd("src", 1.0, "one")
+	s.ZAdd("src", 2.0, "two")
+	s.ZAdd("src", 3.0, "three")
+	s.ZAdd("src", 4.0, "four")
+	s.ZAdd("lex", 5.0, "a")
+	s.ZAdd("lex", 5.0, "b")
+	s.ZAdd("lex", 5.0, "c")
+
+	test := func(t *testing.T, want map[string]float64, args ...string) {
+		t.Helper()
+		mustDo(t, c, append(append([]string{"ZRANGESTORE", "dest"}, args...), proto.Int(len(want)))...)
+		ss, err := s.SortedSet("dest")
+		ok(t, err)
+		equals(t, want, ss)
+	}
+
+	t.Run("by index", func(t *testing.T) {
+		test(t, map[string]float64{"one": 1, "two": 2}, "src", "0", "1")
+		test(t, map[string]float64{"three": 3, "four": 4}, "src", "-2", "-1")
+		test(t, map[string]float64{"four": 4}, "src", "0", "0", "REV")
+	})
+
+	t.Run("by score", func(t *testing.T) {
+		test(t, map[string]float64{"two": 2, "three": 3}, "src", "(1", "3", "BYSCORE")
+		test(t, map[string]float64{"two": 2}, "src", "(1", "+inf", "byscore", "limit", "0", "1")
+		test(t, map[string]float64{"three": 3}, "src", "+inf", "-inf", "BYSCORE", "REV", "LIMIT", "1", "1")
+	})
+
+	t.Run("by lex", func(t *testing.T) {
+		test(t, map[string]float64{"b": 5, "c": 5}, "lex", "(a", "+", "BYLEX")
+		test(t, map[string]float64{"c": 5}, "lex", "+", "-", "BYLEX", "REV", "LIMIT", "0", "1")
+	})
+
+	t.Run("overwrite", func(t *testing.T) {
+		s.Set("str", "value")
+		s.SetTTL("str", time.Minute)
+		mustDo(t, c,
+			"ZRANGESTORE", "str", "src", "0", "0",
+			proto.Int(1),
+		)
+		ss, err := s.SortedSet("str")
+		ok(t, err)
+		equals(t, map[string]float64{"one": 1}, ss)
+		equals(t, time.Duration(0), s.TTL("str"))
+	})
+
+	t.Run("empty result deletes destination", func(t *testing.T) {
+		s.ZAdd("old", 1.0, "field1")
+		mustDo(t, c,
+			"ZRANGESTORE", "old", "src", "10", "20",
+			proto.Int(0),
+		)
+		equals(t, false, s.Exists("old"))
+
+		s.ZAdd("old", 1.0, "field1")
+		mustDo(t, c,
+			"ZRANGESTORE", "old", "nosuch", "0", "-1",
+			proto.Int(0),
+		)
+		equals(t, false, s.Exists("old"))
+	})
+
+	t.Run("store into source", func(t *testing.T) {
+		s.ZAdd("self", 1.0, "one")
+		s.ZAdd("self", 2.0, "two")
+		mustDo(t, c,
+			"ZRANGESTORE", "self", "self", "1", "1",
+			proto.Int(1),
+		)
+		ss, err := s.SortedSet("self")
+		ok(t, err)
+		equals(t, map[string]float64{"two": 2}, ss)
+	})
+
+	t.Run("errors", func(t *testing.T) {
+		s.Set("wrong", "value")
+		s.ZAdd("keep", 1.0, "one")
+		for _, tc := range []struct {
+			err  string
+			args []string
+		}{
+			{errWrongNumber("zrangestore"), []string{"keep", "src", "0"}},
+			{msgInvalidInt, []string{"keep", "src", "noint", "1"}},
+			{msgInvalidMinMax, []string{"keep", "src", "nofloat", "1", "BYSCORE"}},
+			{msgInvalidRangeItem, []string{"keep", "src", "a", "+", "BYLEX"}},
+			{msgInvalidInt, []string{"keep", "src", "0", "1", "BYSCORE", "LIMIT", "noint", "1"}},
+			{msgSyntaxError, []string{"keep", "src", "0", "1", "WITHSCORES"}},
+			{msgSyntaxError, []string{"keep", "src", "0", "1", "BYSCORE", "LIMIT", "1"}},
+			{msgSyntaxError, []string{"keep", "src", "0", "1", "BYSCORE", "BYLEX"}},
+			{msgLimitCombination, []string{"keep", "src", "0", "1", "LIMIT", "0", "1"}},
+			{msgWrongType, []string{"keep", "wrong", "0", "1"}},
+		} {
+			mustDo(t, c, append(append([]string{"ZRANGESTORE"}, tc.args...), proto.Error(tc.err))...)
+		}
+		equals(t, true, s.Exists("keep"))
+	})
+}

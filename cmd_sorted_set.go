@@ -32,6 +32,7 @@ func commandsSortedSet(m *Miniredis) {
 	m.srv.Register("ZRANGE", m.cmdZrange, server.ReadOnlyOption())
 	m.srv.Register("ZRANGEBYLEX", m.makeCmdZrangebylex(false), server.ReadOnlyOption())
 	m.srv.Register("ZRANGEBYSCORE", m.makeCmdZrangebyscore(false), server.ReadOnlyOption())
+	m.srv.Register("ZRANGESTORE", m.cmdZrangestore)
 	m.srv.Register("ZRANK", m.makeCmdZrank(false), server.ReadOnlyOption())
 	m.srv.Register("ZREM", m.cmdZrem)
 	m.srv.Register("ZREMRANGEBYLEX", m.cmdZremrangebylex)
@@ -874,6 +875,114 @@ func (m *Miniredis) cmdZrange(c *server.Peer, cmd string, args []string) {
 				WithScores: opts.WithScores,
 			})
 		}
+	})
+}
+
+// ZRANGESTORE
+func (m *Miniredis) cmdZrangestore(c *server.Peer, cmd string, args []string) {
+	if !m.isValidCMD(c, cmd, args, atLeast(4)) {
+		return
+	}
+
+	var opts struct {
+		Destination string
+		Key         string
+		Min         string
+		Max         string
+		ByScore     bool
+		ByLex       bool
+		Reverse     bool
+		WithLimit   bool
+		Offset      string
+		Count       string
+	}
+
+	opts.Destination, opts.Key, opts.Min, opts.Max = args[0], args[1], args[2], args[3]
+	args = args[4:]
+
+	for len(args) > 0 {
+		switch strings.ToLower(args[0]) {
+		case "byscore":
+			opts.ByScore = true
+			args = args[1:]
+		case "bylex":
+			opts.ByLex = true
+			args = args[1:]
+		case "rev":
+			opts.Reverse = true
+			args = args[1:]
+		case "limit":
+			opts.WithLimit = true
+			args = args[1:]
+			if len(args) < 2 {
+				setDirty(c)
+				c.WriteError(msgSyntaxError)
+				return
+			}
+			opts.Offset = args[0]
+			opts.Count = args[1]
+			args = args[2:]
+		default:
+			setDirty(c)
+			c.WriteError(msgSyntaxError)
+			return
+		}
+	}
+
+	withTx(m, c, func(c *server.Peer, ctx *connCtx) {
+		db := m.db(ctx.selectedDB)
+
+		var (
+			members ssElems
+			err     error
+		)
+		switch {
+		case opts.ByScore && opts.ByLex:
+			err = errors.New(msgSyntaxError)
+		case opts.ByScore:
+			members, err = selectRangeByScore(db, optsRangeByScore{
+				Key:       opts.Key,
+				Min:       opts.Min,
+				Max:       opts.Max,
+				Reverse:   opts.Reverse,
+				WithLimit: opts.WithLimit,
+				Offset:    opts.Offset,
+				Count:     opts.Count,
+			})
+		case opts.ByLex:
+			members, err = selectRangeByLex(db, optsRangeByLex{
+				Key:       opts.Key,
+				Min:       opts.Min,
+				Max:       opts.Max,
+				Reverse:   opts.Reverse,
+				WithLimit: opts.WithLimit,
+				Offset:    opts.Offset,
+				Count:     opts.Count,
+			})
+		case opts.WithLimit:
+			err = errors.New(msgLimitCombination)
+		default:
+			members, err = selectRange(db, optsRange{
+				Key:     opts.Key,
+				Min:     opts.Min,
+				Max:     opts.Max,
+				Reverse: opts.Reverse,
+			})
+		}
+		if err != nil {
+			c.WriteError(err.Error())
+			return
+		}
+
+		sset := newSortedSet()
+		for _, el := range members {
+			sset[el.member] = el.score
+		}
+		db.del(opts.Destination, true)
+		if sset.card() > 0 {
+			db.ssetSet(opts.Destination, sset)
+		}
+		c.WriteInt(sset.card())
 	})
 }
 
@@ -2108,42 +2217,52 @@ type optsRange struct {
 }
 
 func runRange(m *Miniredis, c *server.Peer, cctx *connCtx, opts optsRange) {
+	members, err := selectRange(m.db(cctx.selectedDB), opts)
+	if err != nil {
+		c.WriteError(err.Error())
+		return
+	}
+	writeRange(c, members, opts.WithScores)
+}
+
+// selectRange returns the elements in a range by index
+func selectRange(db *RedisDB, opts optsRange) (ssElems, error) {
 	min, minErr := strconv.Atoi(opts.Min)
 	max, maxErr := strconv.Atoi(opts.Max)
 	if minErr != nil || maxErr != nil {
-		c.WriteError(msgInvalidInt)
-		return
+		return nil, errors.New(msgInvalidInt)
 	}
 
-	db := m.db(cctx.selectedDB)
-
 	if !db.exists(opts.Key) {
-		c.WriteLen(0)
-		return
+		return nil, nil
 	}
 
 	if db.t(opts.Key) != keyTypeSortedSet {
-		c.WriteError(ErrWrongType.Error())
-		return
+		return nil, ErrWrongType
 	}
 
-	members := db.ssetMembers(opts.Key)
+	members := db.ssetElements(opts.Key)
 	if opts.Reverse {
-		reverseSlice(members)
+		reverseElems(members)
 	}
 	rs, re := redisRange(len(members), min, max, false)
-	if opts.WithScores && !c.Resp3 {
-		c.WriteLen((re - rs) * 2)
+	return members[rs:re], nil
+}
+
+// writeRange writes the reply of the ZRANGE commands
+func writeRange(c *server.Peer, members ssElems, withScores bool) {
+	if withScores && !c.Resp3 {
+		c.WriteLen(len(members) * 2)
 	} else {
-		c.WriteLen(re - rs)
+		c.WriteLen(len(members))
 	}
-	for _, el := range members[rs:re] {
-		if opts.WithScores && c.Resp3 {
+	for _, el := range members {
+		if withScores && c.Resp3 {
 			c.WriteLen(2)
 		}
-		c.WriteBulk(el)
-		if opts.WithScores {
-			c.WriteFloat(db.ssetScore(opts.Key, el))
+		c.WriteBulk(el.member)
+		if withScores {
+			c.WriteFloat(el.score)
 		}
 	}
 }
@@ -2160,37 +2279,40 @@ type optsRangeByScore struct {
 }
 
 func runRangeByScore(m *Miniredis, c *server.Peer, cctx *connCtx, opts optsRangeByScore) {
+	members, err := selectRangeByScore(m.db(cctx.selectedDB), opts)
+	if err != nil {
+		c.WriteError(err.Error())
+		return
+	}
+	writeRange(c, members, opts.WithScores)
+}
+
+// selectRangeByScore returns the elements in a range by score
+func selectRangeByScore(db *RedisDB, opts optsRangeByScore) (ssElems, error) {
 	var limitOffset, limitCount int
 	var err error
 	if opts.WithLimit {
 		limitOffset, err = strconv.Atoi(opts.Offset)
 		if err != nil {
-			c.WriteError(msgInvalidInt)
-			return
+			return nil, errors.New(msgInvalidInt)
 		}
 		limitCount, err = strconv.Atoi(opts.Count)
 		if err != nil {
-			c.WriteError(msgInvalidInt)
-			return
+			return nil, errors.New(msgInvalidInt)
 		}
 	}
 	min, minIncl, minErr := parseFloatRange(opts.Min)
 	max, maxIncl, maxErr := parseFloatRange(opts.Max)
 	if minErr != nil || maxErr != nil {
-		c.WriteError(msgInvalidMinMax)
-		return
+		return nil, errors.New(msgInvalidMinMax)
 	}
 
-	db := m.db(cctx.selectedDB)
-
 	if !db.exists(opts.Key) {
-		c.WriteLen(0)
-		return
+		return nil, nil
 	}
 
 	if db.t(opts.Key) != keyTypeSortedSet {
-		c.WriteError(ErrWrongType.Error())
-		return
+		return nil, ErrWrongType
 	}
 
 	members := db.ssetElements(opts.Key)
@@ -2222,20 +2344,7 @@ func runRangeByScore(m *Miniredis, c *server.Peer, cctx *connCtx, opts optsRange
 		}
 	}
 
-	if opts.WithScores && !c.Resp3 {
-		c.WriteLen(len(members) * 2)
-	} else {
-		c.WriteLen(len(members))
-	}
-	for _, el := range members {
-		if opts.WithScores && c.Resp3 {
-			c.WriteLen(2)
-		}
-		c.WriteBulk(el.member)
-		if opts.WithScores {
-			c.WriteFloat(el.score)
-		}
-	}
+	return members, nil
 }
 
 type optsRangeByLex struct {
@@ -2250,37 +2359,41 @@ type optsRangeByLex struct {
 }
 
 func runRangeByLex(m *Miniredis, c *server.Peer, cctx *connCtx, opts optsRangeByLex) {
+	members, err := selectRangeByLex(m.db(cctx.selectedDB), opts)
+	if err != nil {
+		c.WriteError(err.Error())
+		return
+	}
+	// WITHSCORES is ignored
+	writeRange(c, members, false)
+}
+
+// selectRangeByLex returns the elements in a lexicographical range
+func selectRangeByLex(db *RedisDB, opts optsRangeByLex) (ssElems, error) {
 	var limitOffset, limitCount int
 	var err error
 	if opts.WithLimit {
 		limitOffset, err = strconv.Atoi(opts.Offset)
 		if err != nil {
-			c.WriteError(msgInvalidInt)
-			return
+			return nil, errors.New(msgInvalidInt)
 		}
 		limitCount, err = strconv.Atoi(opts.Count)
 		if err != nil {
-			c.WriteError(msgInvalidInt)
-			return
+			return nil, errors.New(msgInvalidInt)
 		}
 	}
 	min, minIncl, minErr := parseLexrange(opts.Min)
 	max, maxIncl, maxErr := parseLexrange(opts.Max)
 	if minErr != nil || maxErr != nil {
-		c.WriteError(msgInvalidRangeItem)
-		return
+		return nil, errors.New(msgInvalidRangeItem)
 	}
 
-	db := m.db(cctx.selectedDB)
-
 	if !db.exists(opts.Key) {
-		c.WriteLen(0)
-		return
+		return nil, nil
 	}
 
 	if db.t(opts.Key) != keyTypeSortedSet {
-		c.WriteError(ErrWrongType.Error())
-		return
+		return nil, ErrWrongType
 	}
 
 	members := db.ssetMembers(opts.Key)
@@ -2314,10 +2427,11 @@ func runRangeByLex(m *Miniredis, c *server.Peer, cctx *connCtx, opts optsRangeBy
 		}
 	}
 
-	c.WriteLen(len(members))
+	elems := make(ssElems, 0, len(members))
 	for _, el := range members {
-		c.WriteBulk(el)
+		elems = append(elems, ssElem{score: db.ssetScore(opts.Key, el), member: el})
 	}
+	return elems, nil
 }
 
 // optLexrange handles ZRANGE{,BYLEX} ranges. They start with '[', '(', or are

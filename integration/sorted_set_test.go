@@ -1212,6 +1212,71 @@ func TestZdiff(t *testing.T) {
 	})
 }
 
+func TestZrangestore(t *testing.T) {
+	skip(t)
+	testRaw(t, func(c *client) {
+		c.Do("ZADD", "src", "1", "one", "2", "two", "3", "three", "inf", "four")
+		dump := func() {
+			c.Do("ZRANGE", "dest", "0", "-1", "WITHSCORES")
+		}
+		c.Do("ZRANGESTORE", "dest", "src", "0", "1")
+		dump()
+		c.Do("ZRANGESTORE", "dest", "src", "-2", "-1", "REV")
+		dump()
+		c.Do("ZRANGESTORE", "dest", "src", "(1", "+inf", "BYSCORE", "LIMIT", "0", "2")
+		dump()
+		c.Do("ZRANGESTORE", "dest", "src", "+inf", "1", "BYSCORE", "REV", "LIMIT", "1", "-1")
+		dump()
+
+		c.Do("ZADD", "lex", "5", "a", "5", "b", "5", "c")
+		c.Do("ZRANGESTORE", "dest", "lex", "(a", "+", "BYLEX")
+		dump()
+		c.Do("ZRANGESTORE", "dest", "lex", "+", "-", "BYLEX", "REV", "LIMIT", "0", "1")
+		dump()
+
+		// overwrite, TTL is gone
+		c.Do("SET", "str", "1")
+		c.Do("EXPIRE", "str", "100")
+		c.Do("ZRANGESTORE", "str", "src", "0", "0")
+		c.Do("TYPE", "str")
+		c.Do("TTL", "str")
+
+		// empty result removes the destination
+		c.Do("ZRANGESTORE", "dest", "src", "10", "20")
+		c.Do("EXISTS", "dest")
+		c.Do("ZRANGESTORE", "str", "nosuch", "0", "-1")
+		c.Do("EXISTS", "str")
+
+		// store into self
+		c.Do("ZRANGESTORE", "lex", "lex", "1", "1")
+		c.Do("ZRANGE", "lex", "0", "-1", "WITHSCORES")
+
+		// Error cases
+		c.Error("wrong number", "ZRANGESTORE")
+		c.Error("wrong number", "ZRANGESTORE", "dest", "src", "0")
+		c.Error("not an integer", "ZRANGESTORE", "dest", "src", "noint", "1")
+		c.Error("not a float", "ZRANGESTORE", "dest", "src", "nofloat", "1", "BYSCORE")
+		c.Error("not valid string range", "ZRANGESTORE", "dest", "src", "a", "+", "BYLEX")
+		c.Error("not an integer", "ZRANGESTORE", "dest", "src", "0", "1", "BYSCORE", "LIMIT", "noint", "1")
+		c.Error("syntax error", "ZRANGESTORE", "dest", "src", "0", "1", "WITHSCORES")
+		c.Error("syntax error", "ZRANGESTORE", "dest", "src", "0", "1", "BYSCORE", "LIMIT", "1")
+		c.Error("syntax error", "ZRANGESTORE", "dest", "src", "0", "1", "BYSCORE", "BYLEX")
+		c.Error("LIMIT is only supported", "ZRANGESTORE", "dest", "src", "0", "1", "LIMIT", "0", "1")
+		c.Do("SET", "str", "1")
+		c.Error("wrong kind", "ZRANGESTORE", "dest", "str", "0", "1")
+	})
+
+	testRaw(t, func(c *client) {
+		c.Do("ZADD", "src", "1", "one", "2", "two")
+		c.Do("MULTI")
+		c.Do("ZRANGESTORE", "dest", "src", "0", "0")
+		c.Do("ZRANGE", "dest", "0", "-1", "WITHSCORES")
+		c.Do("EXEC")
+
+		c.Do("EVAL", "return redis.call('ZRANGESTORE', KEYS[1], KEYS[2], 0, -1)", "2", "dest", "src")
+	})
+}
+
 func TestZpopminmax(t *testing.T) {
 	skip(t)
 	testRaw(t, func(c *client) {
