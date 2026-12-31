@@ -1044,6 +1044,50 @@ func TestStreamTrim(t *testing.T) {
 	})
 }
 
+func TestXtrimMissingThreshold(t *testing.T) {
+	skip(t)
+	for _, strategy := range []string{"MINID", "MAXLEN"} {
+		errorText := "Invalid stream ID"
+		if strategy == "MAXLEN" {
+			errorText = "not an integer"
+		}
+		for _, modifier := range []string{"~", "="} {
+			t.Run(strategy+modifier, func(t *testing.T) {
+				testRaw(t, func(c *client) {
+					c.Do("XADD", "stream", "1-0", "f", "a")
+					c.Error(errorText, "XTRIM", "stream", strategy, modifier)
+					c.Do("XRANGE", "stream", "-", "+")
+					c.Do("MULTI")
+					c.Do("XTRIM", "stream", strategy, modifier)
+					c.Do("EXEC")
+					c.Do("PING")
+				})
+			})
+		}
+	}
+}
+
+func TestXtrimMinIDValidation(t *testing.T) {
+	skip(t)
+	testRaw(t, func(c *client) {
+		c.Do("XADD", "stream", "1-0", "f", "a")
+		c.Do("XADD", "stream", "3-0", "f", "b")
+
+		c.Error("Invalid stream ID", "XTRIM", "stream", "MINID", "3-bad")
+		c.Do("XRANGE", "stream", "-", "+")
+
+		c.Error("Invalid stream ID", "XTRIM", "missing", "MINID", "3-bad")
+		c.Do("MULTI")
+		c.Do("XTRIM", "stream", "MINID", "3-bad")
+		c.Do("PING")
+		c.Do("EXEC")
+		c.Do("XRANGE", "stream", "-", "+")
+
+		c.Do("XTRIM", "stream", "MINID", "3")
+		c.Do("XRANGE", "stream", "-", "+")
+	})
+}
+
 func TestXautoclaimDeletedEntries(t *testing.T) {
 	skip(t)
 	for _, justID := range []bool{false, true} {
