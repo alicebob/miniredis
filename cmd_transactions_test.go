@@ -141,6 +141,50 @@ func TestTxQueueErr(t *testing.T) {
 	equals(t, false, s.Exists("aap"))
 }
 
+func TestTxUnknownCommand(t *testing.T) {
+	s, c := runWithClient(t)
+
+	mustOK(t, c,
+		"MULTI",
+	)
+
+	mustDo(t, c,
+		"NOSUCH",
+		proto.Error("ERR unknown command `NOSUCH`, with args beginning with: "),
+	)
+
+	mustDo(t, c,
+		"SET", "aap", "mies",
+		proto.Inline("QUEUED"),
+	)
+
+	mustDo(t, c,
+		"EXEC",
+		proto.Error("EXECABORT Transaction discarded because of previous errors."),
+	)
+
+	// Didn't get EXECed
+	equals(t, false, s.Exists("aap"))
+
+	// An unknown command outside of a MULTI doesn't affect the next one.
+	mustDo(t, c,
+		"NOSUCH",
+		proto.Error("ERR unknown command `NOSUCH`, with args beginning with: "),
+	)
+	mustOK(t, c,
+		"MULTI",
+	)
+	mustDo(t, c,
+		"SET", "aap", "mies",
+		proto.Inline("QUEUED"),
+	)
+	mustDo(t, c,
+		"EXEC",
+		proto.Array(proto.Inline("OK")),
+	)
+	s.CheckGet(t, "aap", "mies")
+}
+
 func TestTxWatch(t *testing.T) {
 	// Watch with no error.
 	s, c := runWithClient(t)

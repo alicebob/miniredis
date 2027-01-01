@@ -36,6 +36,7 @@ type Server struct {
 	l         net.Listener
 	cmds      map[string]*cmdMeta
 	preHook   Hook
+	onUnknown func(*Peer)
 	peers     map[net.Conn]struct{}
 	mu        sync.Mutex
 	wg        sync.WaitGroup
@@ -94,6 +95,14 @@ func newServer(l net.Listener) *Server {
 func (s *Server) SetPreHook(h Hook) {
 	s.mu.Lock()
 	s.preHook = h
+	s.mu.Unlock()
+}
+
+// (un)set a callback which is ran for every command which isn't registered. The
+// error reply is still written by the server.
+func (s *Server) SetOnUnknown(f func(*Peer)) {
+	s.mu.Lock()
+	s.onUnknown = f
 	s.mu.Unlock()
 }
 
@@ -227,8 +236,12 @@ func (s *Server) Dispatch(c *Peer, args []string) {
 
 	s.mu.Lock()
 	cmdMeta, ok := s.cmds[cmdUp]
+	onUnknown := s.onUnknown
 	s.mu.Unlock()
 	if !ok {
+		if onUnknown != nil {
+			onUnknown(c)
+		}
 		c.WriteError(errUnknownCommand(cmd, args))
 		return
 	}
