@@ -221,6 +221,7 @@ func (m *Miniredis) startLocked(s *server.Server) error {
 	m.srv = s
 	s.SetPreHook(m.nextPreHook)
 	m.nextPreHook = nil
+	s.SetOnUnknown(setDirty) // EXEC needs to fail
 	if a := s.Addr(); a != nil {
 		m.ip = a.IP.String()
 		m.port = a.Port

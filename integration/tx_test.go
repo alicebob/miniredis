@@ -154,14 +154,14 @@ func TestTx(t *testing.T) {
 		c.Error("Transaction discarded", "EXEC")
 	})
 
-	/* FIXME
-		// fail on unknown command
+	// fail on unknown command
 	testRaw(t, func(c *client) {
-			c.Do("MULTI")
-			c.Do("NOSUCH")
-			c.Do("EXEC")
+		c.Do("MULTI")
+		c.Error("unknown command", "NOSUCH")
+		c.Do("SET", "str", "nosuch")
+		c.Error("Transaction discarded", "EXEC")
+		c.Do("GET", "str")
 	})
-	*/
 
 	// failed EXEC cleaned up the tx
 	testRaw(t, func(c *client) {
