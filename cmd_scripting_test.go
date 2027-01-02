@@ -261,6 +261,12 @@ func TestScript(t *testing.T) {
 	})
 }
 
+func TestScriptErrorPercent(t *testing.T) {
+	_, c := runWithClient(t)
+
+	mustContain(t, c, "EVAL", `error("stock is 5% low")`, "0", "stock is 5% low")
+}
+
 func TestLog(t *testing.T) {
 	_, c := runWithClient(t)
 	mustNil(t, c,
